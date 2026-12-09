@@ -1,0 +1,41 @@
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:auto;max-width:1100px;padding:0 28px;background:radial-gradient(ellipse at 24% 30%,#091b36,transparent 56%),#05080e;color:#f4f8ff;font:16px/1.55 system-ui;min-height:100vh}
+header,footer,strong,nav{display:flex;align-items:center;gap:12px}
+header,footer{padding:23px 0;border-bottom:1px solid #202937}
+strong{margin-right:auto;font-size:25px;letter-spacing:-1px}
+strong img{width:42px;border-radius:11px}
+.network,small{font:12px monospace;letter-spacing:.08em;color:#9ecaff}
+.network:before{content:'●';color:#65e3be;margin-right:8px}
+main{margin:5vh 0}
+#gate,#overview{display:grid;grid-template-columns:1fr 1fr;gap:24px}
+#gate{align-items:center;min-height:62vh;gap:8%}
+.intro img{display:block;width:min(76%,320px);margin:-24px 0 12px;mask-image:radial-gradient(ellipse,#000 48%,transparent 72%)}
+h1{font-size:clamp(38px,5vw,66px);letter-spacing:-.055em;line-height:1.04;margin:16px 0;overflow-wrap:anywhere}
+h2{font-size:25px;letter-spacing:-.03em;margin:0 0 18px}
+p,footer{color:#a6b5ca}
+.note,footer{font-size:13px}
+.access,#dashboard section{background:#101722;border:1px solid #273448;border-radius:22px;padding:clamp(20px,3vw,38px);min-width:0}
+button,.file,input,select{font:inherit;color:inherit;background:#172234;border:1px solid #33445d;border-radius:11px;padding:12px 17px}
+button,.file{cursor:pointer;text-align:center;font-weight:550}
+button:hover,.file:hover,button[aria-pressed=true]{background:#203958;border-color:#79b4ff}
+input,select,.access button,.file,.primary{display:block;width:100%;margin:10px 0 18px}
+input,select{background:#080e18}
+.file input{position:absolute;width:1px;height:1px;opacity:0}
+.file:focus-within{outline:2px solid #90d7ff}
+.primary,.primary:hover{background:linear-gradient(110deg,#a4e0ff,#729aff);color:#041128;border:0}
+#watch{background:transparent;color:#9fcaff;border:0}
+button:disabled{opacity:.55}
+#dashboard .hero{background:linear-gradient(90deg,#0c182b 35%,transparent),url(logo.png) right center/auto 135% no-repeat,#050911}
+code,a{overflow-wrap:anywhere;color:#a7cfff}
+code{display:block;max-width:65%;margin:18px 0}
+nav{margin:18px 0;flex-wrap:wrap}
+nav button{background:transparent;border-color:transparent}
+#assets div,#history a{display:block;padding:14px 0;border-top:1px solid #293447}
+#assets a,output a{display:block}
+a{font-size:14px;text-decoration:none}
+a:hover{text-decoration:underline}
+#payment,#fees,#security{max-width:680px;margin:auto}
+output:not(:empty){display:block;background:#112841;padding:15px;margin-top:16px;border-radius:12px;overflow-wrap:anywhere}
+footer{justify-content:space-between;border-top:1px solid #202937;border-bottom:0}
+@media(max-width:720px){body{padding:0 16px}#gate,#overview{display:block}.intro img{width:125px;float:right;margin:0}.intro h1{font-size:34px}.intro p{clear:both}header{gap:6px}strong{font-size:19px;gap:4px}.network{font-size:10px}button{padding:10px}nav{gap:2px}#dashboard .hero{background:#0e1c31}code{max-width:100%}main{margin:26px 0}}

@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Qorveil | Solana Devnet wallet</title><link rel="icon" href="/logo.png"><link rel="stylesheet" href="style.css"></head>
+<body><header><strong><img src="logo.png" alt="">Qorveil</strong><span class="network">Solana Devnet</span><button id="lock" hidden>Lock</button></header>
+<main>
+<section id="gate">
+<div class="intro"><img src="logo.png" alt=""><small>SLH-DSA / SHA2-128s</small><h1>Post-quantum<br>Solana vault</h1><p>Sign withdrawals in your browser. Verify them on Solana.</p></div>
+<div class="access"><h2 id="welcome">Create a vault</h2><p id="hint">One password protects your vault key and fee account. Keep your password and encrypted backup separately.</p>
+<form id="auth"><label>Password<input id="password" type="password" autocomplete="current-password" placeholder="At least 12 characters" required minlength="12"></label>
+<button class="primary" id="open" type="submit">Create vault</button></form>
+<label class="file">Restore from backup<input type="file" id="restore" accept=".json"></label>
+<button id="watch">Explore demo vault ↗</button><p class="note">Test assets only. The program is upgradeable and has not been independently audited.</p></div></section>
+<div id="dashboard" hidden>
+<section class="hero"><small id="mode"></small><h1 id="total">—</h1><p>Available after rent</p>
+<code id="address"></code><button id="copy">Copy address</button> <button id="refresh">Refresh</button></section>
+<nav><button data-tab="overview" aria-pressed="true">Portfolio</button><button data-tab="payment">Send</button><button data-tab="fees">Fee account</button><button data-tab="security">Backup</button></nav>
+<div id="overview"><section><h2>Assets</h2><div id="assets"></div></section><section><h2>Activity</h2><div id="history"></div></section></div>
+<section id="payment" hidden><h2>Send from vault</h2><label>Asset<select id="asset"></select></label>
+<label>Recipient wallet<input id="to" spellcheck="false" placeholder="Solana address"></label><label>Amount<input id="amount" inputmode="decimal" placeholder="0.00"></label>
+<p id="activation">Activate your vault in Fee account before sending.</p><button class="primary" id="send" hidden>Review withdrawal</button><button id="cancel" hidden>Close pending session</button></section>
+<section id="fees" hidden><h2>Fee account</h2><p id="feeBalance"></p><code id="feeAddress"></code>
+<p>This account pays network fees and rent. Send Devnet SOL to this address or connect a wallet set to Devnet.</p>
+<button id="phantom">Phantom · 0.01 SOL</button> <button id="solflare">Solflare · 0.01 SOL</button><button class="primary" id="initialize">Activate vault</button></section>
+<section id="security" hidden><h2>Encrypted recovery file</h2><p>Save this file before depositing test assets. You need the file and your password to restore both keys. Finish any pending transfer in this browser.</p><button id="backup">Save backup</button> <button id="copyBackup">Copy encrypted backup</button></section></div>
+<output role="status"></output></main><footer>Qorveil · Devnet preview <a href="https://explorer.solana.com/address/6xefukNPU1fXJyeei6FdSaJymmkr7V3vBRNg1BYb3k8Z?cluster=devnet" target="_blank" rel="noopener">View program ↗</a></footer><script src="app.js"></script></body></html>

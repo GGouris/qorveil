@@ -1,0 +1,15 @@
+[package]
+name="arc-core"
+version="0.5.0"
+edition="2021"
+[lib]
+path="core.rs"
+[dependencies]
+slh-dsa="0.1"
+signature="=2.3.0-pre.4"
+sha2="0.10"
+
+[features]
+default=['reference-tests']
+reference-tests=[]
+
