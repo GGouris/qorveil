@@ -5,6 +5,8 @@
 <p align="center"><strong>A Solana wallet that verifies post-quantum withdrawal signatures on-chain.</strong></p>
 
 <p align="center">
+  <a href="#roadmap">Roadmap</a> |
+  <a href="#support-development">Donate</a> |
   <a href="#try-the-wallet">Try the wallet</a> |
   <a href="#how-a-withdrawal-works">How it works</a> |
   <a href="docs/protocol.md">Protocol specification</a> |
@@ -13,6 +15,8 @@
 
 > [!WARNING]
 > **Solana Devnet only.** Qorveil is an experimental, upgradeable program without an independent security audit. Use test assets and a fresh password. Never enter an existing wallet seed phrase.
+
+**Mainnet support is in development.** The current wallet targets Devnet. Security testing and independent review are planned before a public Mainnet release. No launch date has been set.
 
 ## Why Qorveil exists
 
@@ -77,13 +81,15 @@ For token transfers, the signed target also binds the token program, mint, sourc
 
 ### Why three transactions for one payment?
 
-One SLH-DSA-SHA2-128s signature is **7,856 bytes**. It cannot fit in a single Solana transaction. The wallet groups verification instructions into three transactions and uses on-chain checkpoints so an interrupted payment can resume.
+A conventional Ed25519 signature takes 64 bytes. One SLH-DSA-SHA2-128s signature takes **7,856 bytes**, nearly 123 times as much space. It cannot fit in a single Solana transaction. The verifier processes 14 FORS trees and 7 XMSS layers. Each step contributes to reconstructing the root that must match the owner’s public key. The current client groups this work into three transactions and uses on-chain checkpoints so an interrupted payment can resume.
 
 | Stage | What happens | Has the recipient been paid? |
 | --- | --- | --- |
 | 1 | Open the session and begin verification | No |
 | 2 | Continue from the saved checkpoint | No |
 | 3 | Finish verification, settle and close the session | Yes, if settlement succeeds |
+
+Three is a batching choice in this implementation. It spreads the verification workload across transactions while keeping each message within the available space. The owner authorizes the payment once. The separate fee key signs each transaction.
 
 Creating a missing recipient token account can require an additional transaction. Earlier transactions can incur fees even if settlement fails. This extra cost and latency are important trade-offs to measure when evaluating the design.
 
@@ -143,6 +149,69 @@ Earlier builds used ARC identifiers. The signed domains, address derivation and 
 - **Network trust.** RPC providers can observe requests or misreport state. Transfers are public. Qorveil does not provide transaction privacy.
 - **After withdrawal.** Funds sent to a conventional address are governed by that destination's security model.
 - **Review status.** The implementation is unaudited. Passing local tests does not establish that deployed bytecode matches this repository.
+
+## Roadmap
+
+Checked items are implemented in the Devnet prototype. Unchecked items describe planned work. A checked feature can still contain bugs. Development of Mainnet support can proceed alongside testing, but enabling real deposits depends on the security review.
+
+### 1. Devnet prototype
+
+- [x] Deploy the vault program and verify SLH-DSA withdrawals on Solana.
+- [x] Bind authorizations to the network, program, vault, payment details, nonce and slot window.
+- [x] Support SOL, SPL tokens and plain Token-2022 mints.
+- [x] Resume interrupted verification from on-chain checkpoints.
+- [x] Provide a browser wallet, encrypted backups, a read-only demo and public source code.
+
+### 2. Project website and public Devnet access
+
+- [ ] Launch the Qorveil landing page with a protocol overview, live development status, documentation and links to verified deployments.
+- [ ] Publish a hosted Devnet wallet so testers can explore the demo or create a test vault without installing Node.js.
+- [ ] Keep signing in the browser. Clearly label the network, distinguish the vault from the fee account and publish instructions for running the same release locally.
+
+### 3. Security hardening before Mainnet
+
+#### Program and cryptography
+
+- [ ] Conduct an internal review of the Rust program, including account ownership, signer privileges, arithmetic, token transfers and session cleanup.
+- [ ] Add Solana integration tests for forged signatures, altered recipients and amounts, wrong networks, expired requests and substituted token accounts.
+- [ ] Test reordered or missing proof fragments, corrupted checkpoints, concurrent withdrawals, replay after settlement and recovery after failure at every stage.
+- [ ] Fuzz instruction decoding and verification state transitions. Compare acceptance and rejection against independent SLH-DSA implementations and published test vectors.
+- [ ] Design an owner-authorized way to invalidate outstanding withdrawals on-chain. Test races between cancellation and settlement. Until then, closing a session alone cannot revoke a signature.
+
+#### Wallet, keys and release infrastructure
+
+- [ ] Isolate signing from the interface, reduce the time decrypted material stays in memory and evaluate alternatives to browser local storage.
+- [ ] Add automatic locking after inactivity and require fresh authorization for sensitive actions. Test backup restoration and failure cases.
+- [ ] Review RPC trust, transaction previews and network checks, including stale or misleading responses and incorrect asset displays.
+- [ ] Scan JavaScript and Rust dependencies for known vulnerabilities and review dependency changes before release.
+- [ ] Harden hosting and deployment credentials. Publish reproducible builds, release hashes and independent verification instructions for both the browser bundle and deployed program.
+- [ ] Define upgrade governance. Evaluate multisignature approval and a public delay for upgrades versus making reviewed code immutable. Publish the actual authority and remaining powers.
+
+#### Independent review and disclosure
+
+- [ ] Publish a private vulnerability reporting channel, disclosure policy and incident response procedure.
+- [ ] Commission an independent audit covering the program, staged verifier, wallet and deployment process. Publish the reviewed commit, findings, fixes and retest results.
+- [ ] Establish a bug bounty with a defined scope, eligibility rules and rewards. No bounty is currently advertised by this roadmap.
+
+### 4. Mainnet wallet support — in development
+
+- [ ] Add explicit Devnet and Mainnet selection with separate configuration, vault state, pending requests and unmistakable network labels.
+- [ ] Bind Mainnet authorizations to the correct network and deployment. Verify that Devnet requests cannot settle on Mainnet or vice versa.
+- [ ] Measure signing time, fees, rent and recovery behavior on supported devices. Show expected costs before approval.
+- [ ] Verify the release against reviewed source, resolve release-blocking findings and publish the program address, upgrade policy and known limitations.
+- [ ] Enable public Mainnet access only after those checks. Monitor settlement failures, publish security updates and repeat review for material protocol changes.
+
+## Support development
+
+Voluntary donations help support protocol development, Devnet infrastructure, testing and security review. Donations do not grant tokens, ownership or a financial return.
+
+**Donation address for SOL on Solana Mainnet**
+
+~~~text
+E5KyaNXohftpmj17Mh8dptStcL7KNJiLJaTyu5TkZg5Y
+~~~
+
+Use an existing Solana wallet and verify the full address before sending. This is a project donation address. Funds sent here will not appear in your personal vault. The Qorveil wallet preview remains **Devnet only**.
 
 ## Developer guide
 
