@@ -1,30 +1,177 @@
-<img src="wallet/logo.png" width="112" alt="Qorveil">
+<p align="center"><img src="wallet/logo.png" width="140" alt="Qorveil logo"></p>
 
-# Qorveil
+<h1 align="center">Qorveil</h1>
 
-A browser wallet for Solana Devnet with a custom vault protocol. Withdrawals use SLH-DSA-SHA2-128s signatures verified on chain. A separate Ed25519 account pays fees.
+<p align="center"><strong>A Solana wallet that verifies post-quantum withdrawal signatures on-chain.</strong></p>
 
-**Experimental, upgradeable and unaudited. Use test assets only.** Solana consensus, transaction signatures and upgrade authority remain separate trust assumptions.
+<p align="center">
+  <a href="#try-the-wallet">Try the wallet</a> |
+  <a href="#how-a-withdrawal-works">How it works</a> |
+  <a href="docs/protocol.md">Protocol specification</a> |
+  <a href="https://explorer.solana.com/address/6xefukNPU1fXJyeei6FdSaJymmkr7V3vBRNg1BYb3k8Z?cluster=devnet">Deployed program</a>
+</p>
 
-[Protocol and recovery](docs/protocol.md) · [Devnet program](https://explorer.solana.com/address/6xefukNPU1fXJyeei6FdSaJymmkr7V3vBRNg1BYb3k8Z?cluster=devnet)
+> [!WARNING]
+> **Solana Devnet only.** Qorveil is an experimental, upgradeable program without an independent security audit. Use test assets and a fresh password. Never enter an existing wallet seed phrase.
 
-## Run locally
+## Why Qorveil exists
 
-Use current Node.js with OpenSSL SLH-DSA support for the reference tests.
+Imagine you want to keep SOL in a vault where every withdrawal requires a hash-based signature. You still want to send funds to an ordinary Solana address, and you want the recipient to receive them without installing special software.
 
-    cd wallet
-    npm ci
-    npm run build
-    npm start
+Qorveil builds that experiment into a working browser wallet. You deposit test assets into a program-controlled vault. When you send a payment, your browser signs the exact withdrawal and the Solana program checks that signature before releasing funds.
 
-Open http://127.0.0.1:4175 and explore the read-only demo or create a vault. Save the encrypted download and password separately. Fund the fee account with Devnet SOL, activate the vault, then copy the vault address for deposits. Check the cluster before approving any external wallet prompt.
+The motivation is a long-term question for crypto custody. A sufficiently powerful quantum computer could threaten the elliptic-curve signatures used by conventional wallets. Changing the signature scheme of an entire network is a much larger undertaking than changing the rules for one vault. Qorveil explores what developers can do at the **application level**, on Solana as it operates today.
 
-The release ZIP includes the browser bundle. Run node wallet/server.cjs from the extracted root for a quick preview.
+The project has two parts that you can study independently.
 
-## Verify from the repository root
+- **The wallet** lets you create a vault, back up its keys, inspect balances and send Devnet assets.
+- **The Qorveil protocol** defines what the owner signs, how Solana verifies a large signature across transactions, and when the vault may release funds.
 
-    node --test work/*.test.mjs
-    cargo test --locked --manifest-path work/Cargo.toml
-    cargo test --locked --manifest-path work/program/Cargo.toml
+Qorveil uses the existing **SLH-DSA-SHA2-128s** signature algorithm. The original engineering work is the vault protocol around it. The scope of post-quantum protection is the withdrawal authorization step. Solana itself, the fee account and the program upgrade authority retain their own security assumptions.
 
-The first suite compares the JavaScript verifier with OpenSSL. Rust tests exercise the core separately. Local tests do not attest to deployed bytecode. Review work/program before deploying with the Solana SBF toolchain. Never commit deployment keys or browser backups.
+## Who is it for?
+
+| If you are… | Start here |
+| --- | --- |
+| Curious about post-quantum wallets | Open the read-only demo and inspect a real Devnet vault without creating keys. |
+| A Solana user testing custody options | Create a test vault, make a small withdrawal and follow it in Explorer. |
+| A wallet or protocol developer | Trace the signed bytes from the browser through the instruction builder to the Rust program. |
+| A security researcher | Review replay protection, interrupted verification, token account substitution and the trust placed in upgrades. |
+
+If you need everyday Mainnet payments, swaps or production custody, this preview is too early for that use.
+
+## See it on Solana
+
+You can inspect the deployment without installing anything.
+
+| Devnet record | What to inspect |
+| --- | --- |
+| [Qorveil program](https://explorer.solana.com/address/6xefukNPU1fXJyeei6FdSaJymmkr7V3vBRNg1BYb3k8Z?cluster=devnet) | Program address and upgrade information |
+| [Public demo vault](https://explorer.solana.com/address/798HttGjKuzoiwSWzfVwCCbchvCy6e7byTFkzSFEfoaE?cluster=devnet) | Account ownership, balance and activity |
+| [SOL withdrawal](https://explorer.solana.com/tx/7QL2xQTnxZNGG392vb7p8991mZhpW9HHeaAxCDFeU3vALfen7nAW28mbisdBWwN1KWK54aWzajyuqhhKKgKVU4h?cluster=devnet) | Native balance changes |
+| [SPL withdrawal](https://explorer.solana.com/tx/5PVoAu6KTJQ8W4yMWxrCCJKK5efnVJe1WDoXjS2FnKXTZBxMjos8vHWx9TgkMxx3JAsEng7W6dJJb4yo46TNKP8w?cluster=devnet) | Token movement between accounts |
+| [Token-2022 withdrawal](https://explorer.solana.com/tx/4fxCUBPvy3yaAw1upWe41ZwRwsxc9LZD92erD5CZZqGTL2FTuC8LRVEBsHJbwWPMuhb8zFroG8WfY58j3xd4v3ER?cluster=devnet) | Settlement through the Token-2022 program |
+
+These links point to historical settlements. Devnet can reset or prune records. Token support is limited to plain 82-byte mints. Extended Token-2022 mints are unsupported.
+
+## Why does the wallet have two addresses?
+
+| | Vault address | Fee account |
+| --- | --- | --- |
+| Purpose | Holds test assets under the program's withdrawal rules | Pays transaction fees and account rent |
+| Authority | The program verifies the owner's SLH-DSA signature | A conventional Ed25519 key signs Solana transactions |
+| What to send here | Assets you want to test in the vault | A small working balance of Devnet SOL |
+
+Knowing the fee key alone does not satisfy the current program's withdrawal check. Anyone who obtains that key can spend its fee balance. Both keys live in the same browser and share an encrypted backup, so a compromised device can expose both.
+
+## How a withdrawal works
+
+Suppose Alice wants to send Bob **0.01 Devnet SOL**. Her vault's current withdrawal counter, called a nonce, is 7.
+
+1. **Review.** Alice checks Bob's address and the amount. Her browser encodes 10,000,000 lamports, Bob's address, the vault, network, program, nonce 7 and a validity window measured in Solana slots.
+2. **Sign.** The browser creates an SLH-DSA signature locally. Changing Bob's address or increasing the amount changes the signed message and invalidates that signature.
+3. **Verify.** The fee account submits the proof in stages. The program saves intermediate verification progress in a temporary account.
+4. **Settle.** Once verification and the withdrawal checks succeed, the program transfers the funds and advances the nonce to 8. Replaying the old request now fails. Bob receives ordinary Devnet SOL.
+
+For token transfers, the signed target also binds the token program, mint, source, destination, recipient owner and decimals. See the [wire format and recovery notes](docs/protocol.md).
+
+### Why three transactions for one payment?
+
+One SLH-DSA-SHA2-128s signature is **7,856 bytes**. It cannot fit in a single Solana transaction. The wallet groups verification instructions into three transactions and uses on-chain checkpoints so an interrupted payment can resume.
+
+| Stage | What happens | Has the recipient been paid? |
+| --- | --- | --- |
+| 1 | Open the session and begin verification | No |
+| 2 | Continue from the saved checkpoint | No |
+| 3 | Finish verification, settle and close the session | Yes, if settlement succeeds |
+
+Creating a missing recipient token account can require an additional transaction. Earlier transactions can incur fees even if settlement fails. This extra cost and latency are important trade-offs to measure when evaluating the design.
+
+## Try the wallet
+
+You need Git, a recent Node.js installation with npm, a modern browser and access to the Solana Devnet RPC endpoint. Rust is only needed for the Rust tests or program development.
+
+~~~sh
+git clone https://github.com/GGouris/qorveil.git
+cd qorveil/wallet
+npm ci
+npm run build
+npm start
+~~~
+
+Open **[127.0.0.1:4175](http://127.0.0.1:4175)**. The local server serves the wallet and forwards selected RPC requests to Devnet. Keep the terminal running.
+
+### Explore without creating keys
+
+Choose **Explore demo vault**. Inspect the portfolio and activity, then open a transaction in Explorer. The demo is read-only. You do not need a browser extension or test SOL for this path.
+
+### Make your first test payment
+
+1. Choose **Create vault** with a new, unique password. Save the encrypted JSON download and keep the password separately.
+2. Open **Fee account**. Copy its address and fund it with [Devnet SOL](https://faucet.solana.com/). Check the network before approving any external wallet prompt.
+3. Select **Activate vault** and wait for confirmation.
+4. Copy the **vault address** from the portfolio and send a small amount of Devnet SOL there. Refresh the balance. Some SOL must remain reserved for rent.
+5. Open **Send**, choose SOL and enter a second Devnet address you control. Review the amount and recipient before approving.
+6. Follow the verification stages. Open the settlement in Explorer and check the recipient's balance change.
+
+## Recovery and common questions
+
+**Can I restore the wallet on another computer?**
+
+Yes, with the encrypted JSON backup and its password. Open a trusted copy of the wallet, enter the password, then select **Restore from backup**. Compare the restored vault and fee addresses with your records. There is no password reset. Test recovery in a separate browser profile before relying on a backup.
+
+**Why does the wallet look empty after I change ports or browsers?**
+
+Browser storage belongs to a specific origin and profile. Return to the original address and profile before creating another vault. Clearing site data can erase your local copy.
+
+**What if I close the tab during verification?**
+
+Reopen the same wallet in the same browser, check activity and use **Resume withdrawal** if available. Pending requests are stored separately from the key backup. Check whether settlement already succeeded before authorizing another payment.
+
+**Does closing a pending session cancel my signature?**
+
+No. A signed request may remain usable until its slot window expires or the vault nonce changes. Treat pending authorization data as sensitive.
+
+**Why does the code still say ARC?**
+
+Earlier builds used ARC identifiers. The signed domains, address derivation and storage keys retain those identifiers so existing vaults and backups remain compatible.
+
+## Security boundaries
+
+- **Program upgrades.** An upgrade authority can change the code that controls withdrawals. Review deployment and authority information before drawing conclusions about custody.
+- **Device security.** The backup uses PBKDF2-SHA256 and AES-GCM. A stolen file permits offline password guessing. Malicious browser code can also access unlocked keys.
+- **Network trust.** RPC providers can observe requests or misreport state. Transfers are public. Qorveil does not provide transaction privacy.
+- **After withdrawal.** Funds sent to a conventional address are governed by that destination's security model.
+- **Review status.** The implementation is unaudited. Passing local tests does not establish that deployed bytecode matches this repository.
+
+## Developer guide
+
+Follow a withdrawal through the implementation in this order.
+
+| Source | Responsibility |
+| --- | --- |
+| [Browser wallet](wallet/main.js) | Key handling, payment review, signing and retries |
+| [Reference protocol](work/protocol.mjs) | Canonical message encoding and reference state transition |
+| [Instruction builder](work/instructions.mjs) | Signature splitting, batching and checkpoint selection |
+| [Staged verifier](work/staged.rs) | Incremental verification state |
+| [Solana program](work/program/program.rs) | Account checks, session handling and settlement |
+| [Token logic](work/program/token.rs) | Token-specific validation and transfers |
+| [Local server](wallet/server.cjs) | Static assets and restricted Devnet RPC forwarding |
+
+### Run the checks
+
+From the repository root, use Node.js with OpenSSL SLH-DSA support for the reference tests and a Rust toolchain with Cargo for the native checks.
+
+~~~sh
+node --test work/*.test.mjs
+cargo test --locked --manifest-path work/Cargo.toml
+cargo test --locked --manifest-path work/program/Cargo.toml
+~~~
+
+The JavaScript suite includes an independent verifier comparison against OpenSSL. The Rust core exercises payment verification and resumption. The program crate currently has no unit tests, so its command is a compilation check. A full Devnet payment exercises additional behavior.
+
+### Where contributions help most
+
+Useful next steps include adversarial tests for account substitution and replay, recovery tests at every interruption point, reproducible deployment verification, and measurements of fees, compute and signing time across devices.
+
+For reproducible bugs, [open an issue](https://github.com/GGouris/qorveil/issues) with the commit, environment, expected behavior and observed result. Keep private keys, passwords, backups, unexpired signed requests and exploitable vulnerability details out of public issues.
