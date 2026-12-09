@@ -1,5 +1,5 @@
 const http=require('node:http'),fs=require('node:fs');
-const port=Number(process.env.ARC_PORT||4175);
+const port=Number(process.env.QORVEIL_PORT||4175);
 const host='127.0.0.1:'+port;
 const allowed=new Set(['getGenesisHash','getAccountInfo','getMinimumBalanceForRentExemption','getBalance','getTokenAccountsByOwner','getSignaturesForAddress','getLatestBlockhash','getSlot','sendTransaction','getSignatureStatuses']);
 http.createServer(async(req,res)=>{

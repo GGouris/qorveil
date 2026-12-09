@@ -1,3 +1,4 @@
+import {solDomain,tokenDomain} from './wire.mjs';
 import {generateKeyPairSync,sign,verify,createHash} from 'node:crypto';
 
 export const keygen = () => generateKeyPairSync('slh-dsa-sha2-128s');
@@ -41,7 +42,7 @@ export function settle(state,request,signature,slot) {
     credit:{recipient:Buffer.from(request.recipient),lamports:request.amount}};
 }
 export function encode(request){
-  return frame(request,'ARC/SOL/withdraw/v1\0');
+  return frame(request,solDomain);
 }
 
 export function tokenTarget({tokenProgram,mint,source,destination,recipient,decimals}){
@@ -52,7 +53,7 @@ export function tokenTarget({tokenProgram,mint,source,destination,recipient,deci
 }
 
 export function encodeToken(request){
-  return frame({...request,recipient:tokenTarget(request)},'ARC/SPL/withdraw/v1\0');
+  return frame({...request,recipient:tokenTarget(request)},tokenDomain);
 }
 
 export function authorizeToken(request,key){

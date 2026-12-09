@@ -6,12 +6,12 @@ The browser signs a withdrawal locally. The loopback Node server forwards select
 
 ## Authorization bytes
 
-Concatenate the ASCII domain including one trailing zero byte, four raw 32-byte fields (network, program, vault, target), then four unsigned little-endian 64-bit integers (amount, nonce, earliest slot, expiry slot). Amount is positive in base units. The slot interval includes both endpoints. Never encode addresses as Base58 text in this frame.
+Concatenate the fixed three-byte v1 prefix (hex 41 52 43), the ASCII domain suffix including one trailing zero byte, four raw 32-byte fields (network, program, vault, target), then four unsigned little-endian 64-bit integers (amount, nonce, earliest slot, expiry slot). Amount is positive in base units. The slot interval includes both endpoints. Never encode addresses as Base58 text in this frame.
 
-* SOL uses ARC/SOL/withdraw/v1 and the recipient public key as target.
-* Tokens use ARC/SPL/withdraw/v1 and SHA-256 over token program, mint, source account, destination account, recipient owner (each 32 bytes), then one decimals byte. Only plain 82-byte mints are supported. Do not assume Token-2022 extensions work.
+* SOL uses /SOL/withdraw/v1 and the recipient public key as target.
+* Tokens use /SPL/withdraw/v1 and SHA-256 over token program, mint, source account, destination account, recipient owner (each 32 bytes), then one decimals byte. Only plain 82-byte mints are supported. Do not assume Token-2022 extensions work.
 
-ARC domains, PDA seeds and browser storage identifiers are retained for compatibility. Renaming them would break existing integrations.
+Vault addresses use the fixed seed bytes 61 72 63 (hex) followed by the owner public key. These identifiers are part of the deployed v1 protocol.
 
 ## Verification and retries
 

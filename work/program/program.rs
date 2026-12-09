@@ -1,3 +1,5 @@
+#[path = "../wire.rs"]
+mod wire;
 #[path = "../staged.rs"]
 mod staged;
 mod token;
@@ -29,11 +31,11 @@ fn process(id: &Pubkey, accounts: &[AccountInfo], input: &[u8]) -> ProgramResult
         if data.len() != 32 || vault.lamports() < Rent::get()?.minimum_balance(40) {
             return Err(BAD);
         }
-        let (key, bump) = Pubkey::find_program_address(&[b"arc", data], id);
+        let (key, bump) = Pubkey::find_program_address(&[wire::VAULT_SEED, data], id);
         if key != *vault.key {
             return Err(BAD);
         }
-        let seeds: &[&[u8]] = &[b"arc", data, &[bump]];
+        let seeds: &[&[u8]] = &[wire::VAULT_SEED, data, &[bump]];
         for ix in [
             system_instruction::allocate(&key, 40),
             system_instruction::assign(&key, id),
@@ -78,15 +80,15 @@ fn process(id: &Pubkey, accounts: &[AccountInfo], input: &[u8]) -> ProgramResult
     }
     let mut v = vault.try_borrow_mut_data()?;
     let pk: [u8; 32] = v[..32].try_into().unwrap();
-    let (expected, bump) = Pubkey::find_program_address(&[b"arc", &pk], id);
+    let (expected, bump) = Pubkey::find_program_address(&[wire::VAULT_SEED, &pk], id);
     if expected != *vault.key {
         return Err(BAD);
     }
     let (domain, target) = if extra.is_empty() {
-        (b"ARC/SOL/withdraw/v1\0", recipient.key.to_bytes())
+        (wire::SOL_DOMAIN, recipient.key.to_bytes())
     } else {
         (
-            b"ARC/SPL/withdraw/v1\0",
+            wire::TOKEN_DOMAIN,
             token::commitment(vault.key, recipient, extra)?,
         )
     };
@@ -137,7 +139,7 @@ fn process(id: &Pubkey, accounts: &[AccountInfo], input: &[u8]) -> ProgramResult
             let next = number(&v[32..]).checked_add(1).ok_or(BAD)?;
             v[32..].copy_from_slice(&next.to_le_bytes());
             drop(v);
-            return token::transfer(vault, recipient, extra, amount, &[b"arc", &pk, &[bump]]);
+            return token::transfer(vault, recipient, extra, amount, &[wire::VAULT_SEED, &pk, &[bump]]);
         }
         let balance = vault.lamports().checked_sub(amount).ok_or(BAD)?;
         if balance < Rent::get()?.minimum_balance(40) {

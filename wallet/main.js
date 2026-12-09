@@ -1,3 +1,4 @@
+import {vaultSeed,domainPrefix,solDomain,tokenDomain} from '../work/wire.mjs';
 import './poly.js';
 import {slh_dsa_sha2_128s as slh} from '@noble/post-quantum/slh-dsa.js';
 import {Connection,PublicKey,Keypair,SystemProgram,Transaction} from '@solana/web3.js';
@@ -9,7 +10,7 @@ const status=text=>document.querySelector('output').textContent=text;
 const rpc=new Connection(location.origin+'/rpc','confirmed');
 const program=new PublicKey('6xefukNPU1fXJyeei6FdSaJymmkr7V3vBRNg1BYb3k8Z');
 const genesis='EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG';
-const storage='arc.devnet.1';
+const storage=domainPrefix.toLowerCase()+'.devnet.1';
 const hash=async bytes=>Buffer.from(await crypto.subtle.digest('SHA-256',bytes));
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const meta=(pubkey,isSigner=false,isWritable=true)=>({pubkey,isSigner,isWritable});
@@ -61,7 +62,7 @@ async function unlock(imported){
  }
  status('Opening your vault…');await wait(40);
  owner=slh.keygen(seed.slice(0,48));payer=Keypair.fromSeed(seed.slice(48));seed.fill(0);
- vault=PublicKey.findProgramAddressSync([Buffer.from('arc'),owner.publicKey],program)[0];
+ vault=PublicKey.findProgramAddressSync([vaultSeed,owner.publicKey],program)[0];
  localStorage.setItem(storage,record);$('password').value='';
  if(!previous&&!imported)backup();
  await show();
@@ -185,7 +186,7 @@ async function prepare(){
  }
  const nonce=number((await rpc.getAccountInfo(vault)).data,32);
  const start=BigInt(await rpc.getSlot()),end=start+2400n;
- const message=Buffer.concat([Buffer.from(a.token?'ARC/SPL/withdraw/v1\0':'ARC/SOL/withdraw/v1\0'),new PublicKey(genesis).toBuffer(),program.toBuffer(),vault.toBuffer(),target,...[amount,nonce,start,end].map(u64)]);
+ const message=Buffer.concat([Buffer.from(a.token?tokenDomain:solDomain),new PublicKey(genesis).toBuffer(),program.toBuffer(),vault.toBuffer(),target,...[amount,nonce,start,end].map(u64)]);
  status('Signing locally with SLH-DSA…');await wait(60);
  const proof=slh.sign(message,owner.secretKey);
  requireThat(slh.verify(proof,message,owner.publicKey),'Signature verification failed');
@@ -195,7 +196,7 @@ async function prepare(){
  return record;
 }
 async function sessionFor(record){
- return Keypair.fromSeed(await hash(Buffer.concat([Buffer.from('ARC session'),payer.secretKey,Buffer.from(record.salt,'hex')])));
+ return Keypair.fromSeed(await hash(Buffer.concat([Buffer.from(domainPrefix+' session'),payer.secretKey,Buffer.from(record.salt,'hex')])));
 }
 bind('send',async()=>{
  await checkCode();

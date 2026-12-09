@@ -7,5 +7,6 @@ work/demo.mjs
 *.key
 *keypair*
 *backup*
-arc-*.json
-qorveil-*.json
+*.json
+!package.json
+!package-lock.json

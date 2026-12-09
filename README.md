@@ -138,10 +138,6 @@ Reopen the same wallet in the same browser, check activity and use **Resume with
 
 No. A signed request may remain usable until its slot window expires or the vault nonce changes. Treat pending authorization data as sensitive.
 
-**Why does the code still say ARC?**
-
-Earlier builds used ARC identifiers. The signed domains, address derivation and storage keys retain those identifiers so existing vaults and backups remain compatible.
-
 ## Security boundaries
 
 - **Program upgrades.** An upgrade authority can change the code that controls withdrawals. Review deployment and authority information before drawing conclusions about custody.

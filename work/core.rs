@@ -1,3 +1,4 @@
+pub mod wire;
 use slh_dsa::{signature::Verifier, Sha2_128s, Signature, VerifyingKey};
 
 pub type Address = [u8; 32];
@@ -23,7 +24,7 @@ pub struct Payment {
 }
 impl Payment {
     pub fn encode(&self) -> Vec<u8> {
-        let mut bytes = b"ARC/SOL/withdraw/v1\0".to_vec();
+        let mut bytes = wire::SOL_DOMAIN.to_vec();
         for address in [
             self.domain.network,
             self.domain.program,
