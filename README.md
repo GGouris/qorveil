@@ -5,6 +5,8 @@
 <p align="center"><strong>A Solana wallet that verifies post-quantum withdrawal signatures on-chain.</strong></p>
 
 <p align="center">
+  <a href="https://qorveil.xyz">qorveil.xyz</a> |
+  <a href="https://github.com/GGouris/qorveil/releases">Releases</a> |
   <a href="#roadmap">Roadmap</a> |
   <a href="#support-development">Donate</a> |
   <a href="#try-the-wallet">Try the wallet</a> |
@@ -26,8 +28,9 @@ Qorveil builds that experiment into a working browser wallet. You deposit test a
 
 The motivation is a long-term question for crypto custody. A sufficiently powerful quantum computer could threaten the elliptic-curve signatures used by conventional wallets. Changing the signature scheme of an entire network is a much larger undertaking than changing the rules for one vault. Qorveil explores what developers can do at the **application level**, on Solana as it operates today.
 
-The project has two parts that you can study independently.
+The project has three parts that you can study independently.
 
+- **The [CLI](cli/)** launches either interface and lets you inspect public Devnet accounts from the terminal.
 - **The wallet** lets you create a vault, back up its keys, inspect balances and send Devnet assets.
 - **The Qorveil protocol** defines what the owner signs, how Solana verifies a large signature across transactions, and when the vault may release funds.
 
@@ -95,17 +98,51 @@ Creating a missing recipient token account can require an additional transaction
 
 ## Try the wallet
 
-You need Git, a recent Node.js installation with npm, a modern browser and access to the Solana Devnet RPC endpoint. Rust is only needed for the Rust tests or program development.
+### Qorveil Devnet v0.1.0-dev.5
+
+[Download the ready-to-run ZIP](https://github.com/GGouris/qorveil/releases/download/v0.1.0-dev.5/Qorveil-Devnet-v0.1.0-dev.5.zip) · [Release notes](https://github.com/GGouris/qorveil/releases/tag/v0.1.0-dev.5) · [Project website](https://qorveil.xyz)
+
+Install **Node.js 22 or later**, extract the ZIP and run this command from the extracted folder.
+
+~~~sh
+node cli/qorveil.mjs
+~~~
+
+Use **↑ / ↓** to select a mode, **→** to open it and **←** to go back. The release ZIP includes the built browser wallet. GitHub's automatic source archives for this tag predate the CLI. For the launcher source, use the attached ZIP or clone the main branch.
+
+| Mode | What you can do |
+| --- | --- |
+| Web wallet | Open [127.0.0.1:4175](http://127.0.0.1:4175) in your browser. Explore the demo, create a test vault or send Devnet assets. Keep the terminal running. |
+| Terminal CLI | Inspect the public demo vault, SOL balance, token accounts, transactions, network and program status. This mode is read-only. |
+| Updates | Check GitHub Releases again and install a newer build in a separate folder. |
+
+### Build from source
+
+Use Git and Node.js 22+ with npm.
 
 ~~~sh
 git clone https://github.com/GGouris/qorveil.git
-cd qorveil/wallet
-npm ci
-npm run build
-npm start
+cd qorveil
+npm --prefix wallet ci
+npm --prefix wallet run build
+node cli/qorveil.mjs
 ~~~
 
-Open **[127.0.0.1:4175](http://127.0.0.1:4175)**. The local server serves the wallet and forwards selected RPC requests to Devnet. Keep the terminal running.
+The local server forwards selected RPC requests to Solana Devnet. To launch the browser wallet directly after building, run `node cli/qorveil.mjs web`. For the terminal menu, use `node cli/qorveil.mjs cli`.
+
+### CLI commands and updates
+
+~~~sh
+node cli/qorveil.mjs --help
+node cli/qorveil.mjs --version
+node cli/qorveil.mjs --check-update
+node cli/qorveil.mjs balance
+node cli/qorveil.mjs history
+~~~
+
+The commands `balance`, `tokens`, `history`, `account` and `explorer` accept an optional public Solana address. They default to the demo vault.
+
+At startup, the launcher compares the installed version with GitHub Releases. Development builds include prereleases. If an update is available, choose **Continue with installed version** or **Install side by side**. The installer checks the ZIP size and SHA-256 digest against GitHub metadata before extraction. Run the command it prints to start the new copy. If GitHub is unavailable, you can still open either mode and retry from **Updates**.
 
 ### Explore without creating keys
 
@@ -160,7 +197,8 @@ Checked items are implemented in the Devnet prototype. Unchecked items describe 
 
 ### 2. Project website and public Devnet access
 
-- [ ] Launch the Qorveil landing page with a protocol overview, live development status, documentation and links to verified deployments.
+- [x] Publish the project website at [qorveil.xyz](https://qorveil.xyz).
+- [x] Release a keyboard-driven launcher, read-only CLI and GitHub Releases update checks.
 - [ ] Publish a hosted Devnet wallet so testers can explore the demo or create a test vault without installing Node.js.
 - [ ] Keep signing in the browser. Clearly label the network, distinguish the vault from the fee account and publish instructions for running the same release locally.
 
@@ -215,6 +253,8 @@ Follow a withdrawal through the implementation in this order.
 
 | Source | Responsibility |
 | --- | --- |
+| [Launcher](cli/qorveil.mjs) and [menu](cli/menu.mjs) | Mode selection and public Devnet queries |
+| [Updates](cli/updates.mjs) | Release discovery, checksum verification and installation |
 | [Browser wallet](wallet/main.js) | Key handling, payment review, signing and retries |
 | [Reference protocol](work/protocol.mjs) | Canonical message encoding and reference state transition |
 | [Instruction builder](work/instructions.mjs) | Signature splitting, batching and checkpoint selection |
