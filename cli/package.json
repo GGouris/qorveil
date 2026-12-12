@@ -1,0 +1,1 @@
+{"name":"qorveil-cli","version":"0.1.0-dev.5","private":true,"type":"module","engines":{"node":">=22"},"bin":{"qorveil":"./qorveil.mjs"},"scripts":{"test":"node --test"}}
