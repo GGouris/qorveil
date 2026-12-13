@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 
-import {readFileSync} from 'node:fs';
+import {readFileSync,existsSync} from 'node:fs';
 const version = JSON.parse(readFileSync(new URL('./package.json',import.meta.url))).version;
 const demo = '798HttGjKuzoiwSWzfVwCCbchvCy6e7byTFkzSFEfoaE';
 const program = '6xefukNPU1fXJyeei6FdSaJymmkr7V3vBRNg1BYb3k8Z';
 const actions = [
-  ['Balance','balance'], ['Tokens','tokens'], ['Transaction history','history'],
-  ['Account details','account'], ['Explorer link','explorer'], ['Demo address','address'],
+  ['My wallets','wallets'],
+  ['Demo balance','balance'], ['Demo tokens','tokens'], ['Demo history','history'],
+  ['Demo account','account'], ['Demo explorer','explorer'], ['Demo address','address'],
   ['Network','network'], ['Program status','status'], ['Back to modes',null]
 ];
 const help = 'Qorveil · Solana Devnet\nnode cli/qorveil.mjs [web|cli|--check-update|--version|status|network|address]\nnode cli/qorveil.mjs balance|history|tokens|account|explorer [public address]';
@@ -29,7 +30,7 @@ function validate(address) {
   if (bytes !== 32) throw Error('Invalid Solana address');
 }
 async function run(cmd,address=demo) {
-  if (!actions.some(row=>row[1]===cmd)) throw Error(help);
+  if (cmd==='wallets'|| !actions.some(row=>row[1]===cmd)) throw Error(help);
   validate(address);
   if (cmd==='address') return demo;
   if (cmd==='explorer') return 'https://explorer.solana.com/address/'+address+'?cluster=devnet';
@@ -85,7 +86,14 @@ async function start() {
   if (mode!=='web') {
     if (!process.stdin.isTTY || !process.stdout.isTTY) return console.log(help);
     try {
-      mode=await menu(version,actions,run,lookup,mode);
+      while(!process.exitCode){
+        mode=await menu(version,actions,run,lookup,mode);
+        if(mode!=='wallets')break;
+        if(!existsSync(new URL('./core.cjs',import.meta.url)))throw Error('Build the wallet first: npm --prefix wallet ci && npm --prefix wallet run build');
+        const {wallets}=await import('./wallets.mjs');
+        await wallets(version);
+        mode='cli';
+      }
     } finally { controller.abort(); }
   } else {
     lookup().then(result=>console.log(result.status, result.latest ? releases : ''));

@@ -6,11 +6,12 @@
     "@solana/web3.js": "^1.99.0",
     "buffer": "^6.0.3",
     "esbuild": "^0.28.2",
-    "playwright-core": "^1.65.2"
+    "playwright-core": "^1.65.2",
+    "qrcode-generator": "^1.4.4"
   },
   "private": true,
   "scripts": {
-    "build": "esbuild main.js --bundle --outfile=app.js",
+    "build": "esbuild main.js --bundle --outfile=app.js && esbuild node.mjs --bundle --platform=node --target=node22 --outfile=../cli/core.cjs",
     "start": "node server.cjs"
   }
 }

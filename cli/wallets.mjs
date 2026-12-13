@@ -1,0 +1,352 @@
+import { homedir } from 'node:os';
+import { join, resolve } from 'node:path';
+import {
+  mkdirSync,
+  readFileSync,
+  writeFileSync,
+  unlinkSync,
+  readdirSync,
+  existsSync,
+  renameSync,
+  statSync,
+  openSync,
+  closeSync,
+  fsyncSync,
+} from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { terminal, Cancelled } from './terminal.mjs';
+import core from './core.cjs';
+const { Connection, createCore, genesis, formatAmount, addressQR } = core;
+const root = join(homedir(), '.qorveil', 'devnet');
+const endpoint = join(root, 'rpc.txt');
+const standard = 'https://api.devnet.solana.com';
+const explorer = 'https://explorer.solana.com/tx/';
+const link = (sig) => explorer + sig + '?cluster=devnet';
+function save(path, data, replace = false) {
+  const target = replace ? join(root, randomUUID() + '.tmp') : path;
+  const fd = openSync(target, 'wx', 0o600);
+  try {
+    try {
+      writeFileSync(fd, data);
+      fsyncSync(fd);
+    } finally {
+      closeSync(fd);
+    }
+    if (replace) renameSync(target, path);
+  } catch (error) {
+    unlinkSync(target);
+    throw error;
+  }
+}
+const storage = {
+  getItem(key) {
+    const path = join(root, key + '.pending');
+    return existsSync(path) ? readFileSync(path, 'utf8') : null;
+  },
+  setItem(key, value) {
+    save(join(root, key + '.pending'), value);
+  },
+  removeItem(key) {
+    unlinkSync(join(root, key + '.pending'));
+  },
+};
+function connect(url) {
+  const parsed = new URL(url);
+  if (parsed.protocol !== 'https:' || parsed.username || parsed.password || parsed.hash)
+    throw Error('Use an HTTPS Devnet RPC URL without embedded credentials');
+  return new Connection(parsed.href, {
+    commitment: 'confirmed',
+    disableRetryOnRateLimit: true,
+    fetch: (url, params) =>
+      fetch(url, { ...params, signal: AbortSignal.timeout(20000), redirect: 'error' }),
+  });
+}
+async function network(rpc) {
+  if ((await rpc.getGenesisHash()) !== genesis) throw Error('Expected Solana Devnet');
+}
+export async function wallets(version) {
+  mkdirSync(root, { recursive: true, mode: 0o700 });
+  let wallet,
+    file,
+    rpc,
+    selected = 0;
+  function lock() {
+    wallet?.lock();
+    wallet = undefined;
+    file = undefined;
+    selected = 0;
+    ui.setStatus('Local wallets · Devnet only');
+  }
+  const ui = terminal(version, lock);
+  async function open(kind) {
+    const saved = readdirSync(root).filter((n) => /^[1-9A-HJ-NP-Za-km-z]{32,44}\.json$/.test(n));
+    let path;
+    if (kind === 'Unlock wallet') {
+      if (!saved.length) throw Error('Create a wallet or import an encrypted backup first.');
+      path = join(
+        root,
+        saved[
+          await ui.choose(
+            'Select vault',
+            saved.map((n) => n.slice(0, -5)),
+          )
+        ],
+      );
+    }
+    if (kind === 'Import backup') {
+      const input = (await ui.read('Encrypted JSON file path')).trim().replace(/^"|"$/g, '');
+      if (!input) throw Error('Enter a backup path');
+      path = resolve(input.replace(/^['"]|['"]$/g, ''));
+    }
+    let record;
+    if (path) {
+      if (!statSync(path).isFile() || statSync(path).size > 16384)
+        throw Error('Invalid backup file');
+      record = readFileSync(path, 'utf8')
+        .replace(/^\uFEFF/, '')
+        .trim();
+      if (!record) throw Error('Empty backup');
+    }
+    const password = await ui.read(
+      path ? 'Unlock · Password' : 'New password · 12+ characters',
+      true,
+    );
+    if (!path && password !== (await ui.read('Repeat password', true)))
+      throw Error('Passwords do not match');
+    rpc = connect(existsSync(endpoint) ? readFileSync(endpoint, 'utf8') : standard);
+    const session = createCore({
+      rpc,
+      localStorage: storage,
+      confirm: ui.confirm,
+      status: (text) => ui.view('Qorveil', [text]),
+      guard: ui.guard,
+    });
+    const encrypted = await session.open(password, record);
+    try {
+      ui.guard();
+      const dest = join(root, session.vault + '.json');
+      if (!path || kind === 'Import backup') {
+        if (existsSync(dest)) throw Error('Vault already saved. Select Unlock wallet.');
+        const { version, salt, iv, data } = JSON.parse(encrypted);
+        save(dest, JSON.stringify({ version, salt, iv, data }));
+      } else if (path !== dest) throw Error('Backup address mismatch');
+      file = dest;
+      wallet = session;
+      selected = 0;
+      ui.setStatus(
+        'Unlocked · ' +
+          String(wallet.vault).slice(0, 8) +
+          '…' +
+          String(wallet.vault).slice(-6) +
+          '   /   Auto-lock 5 min',
+      );
+    } catch (error) {
+      session.lock();
+      throw error;
+    }
+    if (!path)
+      await ui.page('Vault created', [
+        String(wallet.vault),
+        '',
+        'Export an encrypted backup before funding.',
+        'Request Devnet SOL for fees, then activate the vault.',
+      ]);
+  }
+  async function settings() {
+    const custom = await ui.choose('Devnet RPC · CLI only', [
+      'Official Solana Devnet',
+      'Custom HTTPS endpoint',
+    ]);
+    const url = custom
+      ? (await ui.read('Devnet HTTPS URL · saved locally', true)).trim()
+      : standard;
+    const next = connect(url);
+    ui.view('RPC', ['Checking Solana Devnet…']);
+    await network(next);
+    save(endpoint, url, true);
+    await ui.page('RPC saved', [new URL(url).host, 'Solana Devnet verified']);
+  }
+  async function transact(action) {
+    const session = wallet;
+    const address = String(session.vault),
+      fee = String(session.payer.publicKey);
+
+    ui.view(action, ['Loading…']);
+    if (action === 'Receive') {
+      const chosen = await ui.choose('Receive · choose address', [
+        'Vault · SOL and tokens',
+        'Fee account · SOL for network fees',
+      ]);
+      const target = chosen ? fee : address;
+      await ui.page(chosen ? 'Fee account' : 'Vault · activate before deposits', [
+        target,
+        '',
+        '→ Show QR code',
+      ]);
+      return ui.showQR(target, addressQR(target));
+    }
+    if (action === 'Export backup') {
+      const name = resolve('qorveil-' + address + '-' + Date.now() + '.json');
+      writeFileSync(name, readFileSync(file), { mode: 0o600, flag: 'wx' });
+      return ui.page('Encrypted backup saved', [name, '', 'Keep the password separately.']);
+    }
+    await network(rpc);
+    ui.guard();
+    if (action === 'Faucet') {
+      const target = await ui.choose('Request 1 Devnet SOL', [
+        'Fee account · for activation',
+        'Vault · after activation',
+      ]);
+      const key = target ? session.vault : session.payer.publicKey;
+      if (target) {
+        await session.refresh();
+        if (!session.active) throw Error('Activate your vault first');
+      }
+      if (!(await ui.confirm('Request 1 test SOL for\n' + key))) return;
+      ui.view('Faucet', ['Requesting test SOL…']);
+      let sig;
+      try {
+        sig = await rpc.requestAirdrop(key, 1000000000);
+      } catch {
+        throw Error(
+          'Faucet unavailable or rate limited. Try https://faucet.solana.com with ' + key,
+        );
+      }
+      return ui.page('Airdrop requested', [link(sig), 'Refresh balances to check confirmation.']);
+    }
+    if (action === 'History') {
+      const key = (await ui.choose('Recent transactions', ['Vault', 'Fee account']))
+        ? session.payer.publicKey
+        : session.vault;
+      const list = await rpc.getSignaturesForAddress(key, { limit: 15 });
+      if (!list.length) throw Error('No transactions yet');
+      const tx =
+        list[
+          await ui.choose(
+            'Recent transactions',
+            list.map(
+              (t) =>
+                (t.err ? 'Failed' : 'Success') +
+                '  ' +
+                (t.blockTime ? new Date(t.blockTime * 1000).toISOString().slice(0, 16) : t.slot) +
+                '  ' +
+                t.signature.slice(0, 9),
+            ),
+          )
+        ];
+      const details = await rpc
+        .getTransaction(tx.signature, { maxSupportedTransactionVersion: 1 })
+        .catch(() => null);
+      const rows = [
+        'Status  ' + (tx.err ? 'Failed' : tx.confirmationStatus),
+        'Slot  ' + tx.slot,
+        link(tx.signature),
+      ];
+      if (details?.meta) {
+        rows.push('Network fee  ' + formatAmount(details.meta.fee, 9) + ' SOL');
+        const keys =
+          details.transaction.message.staticAccountKeys || details.transaction.message.accountKeys;
+        const i = keys.findIndex((k) => k.equals(key));
+        if (i >= 0) {
+          const delta = details.meta.postBalances[i] - details.meta.preBalances[i];
+          rows.push('SOL change  ' + (delta < 0 ? '-' : '+') + formatAmount(Math.abs(delta), 9));
+        }
+      }
+      return ui.page('Transaction details', rows);
+    }
+    if (action === 'Close pending session') {
+      if (!session.pending()) throw Error('No pending withdrawal');
+      if (await session.cancel())
+        await ui.page('Session closed', ['Local pending request removed.']);
+      return;
+    }
+    const pending = session.pending();
+    const assets = await session.refresh();
+    ui.guard();
+    if (action === 'Overview') {
+      const balance = await rpc.getBalance(session.payer.publicKey);
+      return ui.page('Portfolio', [
+        session.active ? 'Active' : 'Awaiting activation',
+        address,
+        '',
+        'Fee account  ' + formatAmount(balance, 9) + ' SOL',
+        fee,
+        '',
+        'Available after rent',
+        ...assets.map((a) => formatAmount(a.balance, a.decimals) + ' ' + a.label),
+        pending ? 'Pending: ' + pending.summary : '',
+      ]);
+    }
+    let sig;
+    if (action === 'Activate vault') {
+      if (session.active) throw Error('Vault already active');
+      sig = await session.activate();
+    } else {
+      if (!session.active) throw Error('Activate the vault before sending');
+      let payment;
+      if (!pending) {
+        const asset =
+          assets[
+            await ui.choose(
+              'Select asset',
+              assets.map((a) => formatAmount(a.balance, a.decimals) + ' ' + a.label),
+            )
+          ];
+        const to = await ui.read('Recipient · public Solana address');
+        const value = await ui.read(
+          'Amount · available ' + formatAmount(asset.balance, asset.decimals),
+        );
+        payment = { asset, to, value };
+      }
+      sig = await session.send(payment);
+    }
+    if (sig) await ui.page('Confirmed on Devnet', [link(sig)]);
+  }
+  try {
+    while (!process.exitCode) {
+      let choosing = true;
+      const options = wallet
+        ? [
+            'Overview',
+            'Receive',
+            wallet.hasPending() ? 'Resume withdrawal' : 'Send',
+            'History',
+            'Faucet',
+            'Activate vault',
+            'Export backup',
+            'Close pending session',
+            'Lock / switch wallet',
+          ]
+        : ['Unlock wallet', 'Create wallet', 'Import backup', 'RPC settings', 'Back'];
+      try {
+        ui.touch();
+        const index = await ui.choose(wallet ? 'My vault' : 'Wallets', options, selected);
+        choosing = false;
+        if (wallet) selected = index;
+        const action = options[index];
+        if (action === 'Back') return;
+        if (action === 'Lock / switch wallet') {
+          lock();
+          continue;
+        }
+        if (wallet) await transact(action);
+        else if (action === 'RPC settings') await settings();
+        else await open(action);
+      } catch (error) {
+        if (process.exitCode) return;
+        if (error instanceof Cancelled) {
+          if (choosing) {
+            if (!wallet) return;
+            lock();
+          }
+          continue;
+        }
+        ui.touch();
+        await ui.page('Qorveil', [error.message]).catch(() => {});
+      }
+    }
+  } finally {
+    lock();
+    ui.close();
+  }
+}

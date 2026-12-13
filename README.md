@@ -98,9 +98,9 @@ Creating a missing recipient token account can require an additional transaction
 
 ## Try the wallet
 
-### Qorveil Devnet v0.1.0-dev.5
+### Qorveil Devnet v0.2.0
 
-[Download the ready-to-run ZIP](https://github.com/GGouris/qorveil/releases/download/v0.1.0-dev.5/Qorveil-Devnet-v0.1.0-dev.5.zip) · [Release notes](https://github.com/GGouris/qorveil/releases/tag/v0.1.0-dev.5) · [Project website](https://qorveil.xyz)
+[Download the ready-to-run ZIP](https://github.com/GGouris/qorveil/releases/download/v0.2.0/Qorveil-Devnet-v0.2.0.zip) · [Release notes](https://github.com/GGouris/qorveil/releases/tag/v0.2.0) · [Project website](https://qorveil.xyz)
 
 Install **Node.js 22 or later**, extract the ZIP and run this command from the extracted folder.
 
@@ -108,13 +108,22 @@ Install **Node.js 22 or later**, extract the ZIP and run this command from the e
 node cli/qorveil.mjs
 ~~~
 
-Use **↑ / ↓** to select a mode, **→** to open it and **←** to go back. The release ZIP includes the built browser wallet. GitHub's automatic source archives for this tag predate the CLI. For the launcher source, use the attached ZIP or clone the main branch.
+Use **↑ / ↓** to select a mode, **→** to open it and **←** to go back. The attached ZIP includes the built web wallet and CLI core. For a source checkout, follow the build instructions below.
 
 | Mode | What you can do |
 | --- | --- |
 | Web wallet | Open [127.0.0.1:4175](http://127.0.0.1:4175) in your browser. Explore the demo, create a test vault or send Devnet assets. Keep the terminal running. |
-| Terminal CLI | Inspect the public demo vault, SOL balance, token accounts, transactions, network and program status. This mode is read-only. |
+| Terminal CLI | Open **My wallets** for local Devnet wallets or inspect the read-only demo vault. |
 | Updates | Check GitHub Releases again and install a newer build in a separate folder. |
+
+### My wallets
+
+1. Choose **Terminal CLI → My wallets**. Create a wallet with a new password of at least 12 characters or import a Qorveil encrypted JSON backup. Use Enter to submit text and Esc to cancel.
+2. Choose **Export backup**. The CLI writes an encrypted JSON file to the current directory. Keep a separate copy and store your password separately. Unlock or switch between saved vaults by address.
+3. Use **Faucet → Fee account** to request one Devnet SOL. If the RPC rate-limits requests, use [Solana Faucet](https://faucet.solana.com) with the fee address. Wait for the balance to appear in **Overview**, then select **Activate vault**.
+4. Open **Receive → Vault** for the deposit address and QR code. **Send** supports SOL, SPL and plain Token-2022 mints. Review the asset, amount and recipient before confirming. Check **History** for the vault or fee account. If interrupted, resume the withdrawal on the same device.
+
+The CLI locks after five minutes of inactivity. Encrypted wallets, pending withdrawals and RPC preferences live in the user home directory under .qorveil/devnet. Browser storage is separate. Encrypted backups work across both interfaces. Pending requests stay local. RPC settings apply to My wallets only. Use a trusted public HTTPS Devnet endpoint without credentials. The URL is saved as plain text.
 
 ### Build from source
 
@@ -142,7 +151,7 @@ node cli/qorveil.mjs history
 
 The commands `balance`, `tokens`, `history`, `account` and `explorer` accept an optional public Solana address. They default to the demo vault.
 
-At startup, the launcher compares the installed version with GitHub Releases. Development builds include prereleases. If an update is available, choose **Continue with installed version** or **Install side by side**. The installer checks the ZIP size and SHA-256 digest against GitHub metadata before extraction. Run the command it prints to start the new copy. If GitHub is unavailable, you can still open either mode and retry from **Updates**.
+At startup, the launcher compares the installed version with GitHub Releases. Devnet builds include prereleases. If an update is available, choose **Continue with installed version** or **Install side by side**. The installer checks the ZIP size and SHA-256 digest against GitHub metadata before extraction. Run the command it prints to start the new copy. If GitHub is unavailable, you can still open either mode and retry from **Updates**.
 
 ### Explore without creating keys
 
@@ -198,7 +207,7 @@ Checked items are implemented in the Devnet prototype. Unchecked items describe 
 ### 2. Project website and public Devnet access
 
 - [x] Publish the project website at [qorveil.xyz](https://qorveil.xyz).
-- [x] Release a keyboard-driven launcher, read-only CLI and GitHub Releases update checks.
+- [x] Release the terminal wallet with shared signing logic, encrypted backups, QR codes and GitHub Releases update checks.
 - [ ] Publish a hosted Devnet wallet so testers can explore the demo or create a test vault without installing Node.js.
 - [ ] Keep signing in the browser. Clearly label the network, distinguish the vault from the fee account and publish instructions for running the same release locally.
 
@@ -254,6 +263,8 @@ Follow a withdrawal through the implementation in this order.
 | Source | Responsibility |
 | --- | --- |
 | [Launcher](cli/qorveil.mjs) and [menu](cli/menu.mjs) | Mode selection and public Devnet queries |
+| [Wallet core](wallet/core.mjs) | Encrypted backup format, vault activation, transaction signing and recovery |
+| [CLI wallets](cli/wallets.mjs) | Local wallets, account selection, balances and Devnet actions |
 | [Updates](cli/updates.mjs) | Release discovery, checksum verification and installation |
 | [Browser wallet](wallet/main.js) | Key handling, payment review, signing and retries |
 | [Reference protocol](work/protocol.mjs) | Canonical message encoding and reference state transition |

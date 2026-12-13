@@ -39,7 +39,7 @@ export async function check(version, signal, request = fetch) {
     }
     const releases = await response.json();
     if (!Array.isArray(releases)) return {status:'Invalid GitHub response'};
-    const dev = Boolean(tag.exec(version)[4]);
+    const dev = version.startsWith("0.") || Boolean(tag.exec(version)[4]);
     const candidates = releases.filter(r => !r.draft && tag.test(r.tag_name) &&
       (dev || (!r.prerelease && !tag.exec(r.tag_name)[4])));
     if (!candidates.length) return {status: releases.length ? 'No compatible releases' : 'No releases published yet'};
@@ -92,7 +92,7 @@ export async function install({asset,latest}, request=fetch, parent=dirname(root
     } else execFileSync('unzip',['-q',zip,'-d',folder]);
     const pkg = JSON.parse(await readFile(join(folder,'cli/package.json'),'utf8'));
     if (pkg.version !== latest || pkg.name !== 'qorveil-cli') throw Error('Package version mismatch');
-    for (const file of ['cli/qorveil.mjs','wallet/server.cjs','wallet/app.js','wallet/index.html']) {
+    for (const file of ['cli/qorveil.mjs','cli/core.cjs','cli/menu.mjs','cli/wallets.mjs','cli/terminal.mjs','wallet/server.cjs','wallet/app.js','wallet/index.html']) {
       if (!(await stat(join(folder,file))).isFile()) throw Error('Incomplete package');
     }
     await rename(folder,destination);

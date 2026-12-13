@@ -1,6 +1,7 @@
 node_modules/
 target/
 wallet/app.js
+cli/core.cjs
 work/demo.mjs
 .env*
 *.pem

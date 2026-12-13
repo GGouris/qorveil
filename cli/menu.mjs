@@ -12,7 +12,7 @@ const logo = [
   ' ████   ████  ██  ██   ███   ██████ ██ ██████',
   '    ▀▀',
 ];
-export function frame({title, items, index, version, status, info=[], offset=0, onLimit}, columns, rows) {
+export function frame({title, items, index, version, status, info=[], offset=0, onLimit, hint}, columns, rows) {
   const width = Math.min(66, Math.max(1, columns-3));
   const left = ' '.repeat(Math.max(0,Math.floor((columns-width)/2)));
   const lines = [];
@@ -47,19 +47,19 @@ export function frame({title, items, index, version, status, info=[], offset=0, 
     });
   }
   if (rows>lines.length+2) add('─'.repeat(width));
-  add(info.length?'  ↑ ↓  Scroll     ←  Back':wide?'  ↑ ↓  Navigate      →  Open      ←  Back':' ↑↓ Move   → Open   ← Back');
+  add(hint || (info.length?'  ↑ ↓  Scroll     ←  Back':wide?'  ↑ ↓  Navigate      →  Open      ←  Back':' ↑↓ Move   → Open   ← Back'));
   const top = Math.max(0,Math.floor((rows-lines.length)/2));
   return '\x1b[H'+ '\x1b[K\r\n'.repeat(top)+lines.slice(0,rows).map(line=>line+'\x1b[K').join('\r\n')+'\x1b[J';
 }
 export async function menu(version,actions,run,check,mode) {
-  const modes = [['Web wallet','Open in browser'],['Terminal CLI','Use the command line'],['Updates','Check GitHub Releases'],['Exit']];
+  const modes = [['Web wallet','Open in browser'],['Terminal CLI','Manage local wallets'],['Updates','Check GitHub Releases'],['Exit']];
   let status='Checking for updates…';
   let screen=mode==='cli'?'cli':'home';
   let index=0, offset=0, info=[], update, pending=false, checking=false;
   let revision=0;
   const items=()=>screen==='home'?modes:screen==='update'?[['Continue with installed version'],[update.asset?'Install side by side':'Show release URL']]:actions.map(([name])=>[name]);
   function draw() {
-    let title=screen==='home'?'Welcome to Qorveil':screen==='update'?'Update available · v'+update.latest:'CLI  /  Public demo vault';
+    let title=screen==='home'?'Welcome to Qorveil':screen==='update'?'Update available · v'+update.latest:'Terminal CLI  /  Wallets & demo';
     if (info.length) title='CLI  /  '+actions[index][0];
     stdout.write(frame({title,items:items(),index,version,status,info,offset,onLimit:value=>{offset=value}},stdout.columns||80,stdout.rows||24));
   }
@@ -99,6 +99,7 @@ export async function menu(version,actions,run,check,mode) {
       } else {
         const cmd=actions[index][1];
         if (!cmd) return back();
+        if (cmd==='wallets') return finish('wallets');
         const id=++revision;
         info=['Loading…']; draw();
         let result;
@@ -112,7 +113,7 @@ export async function menu(version,actions,run,check,mode) {
   async function refresh(manual) {
     if (checking) return;
     checking=true;
-    status='Checking GitHub Releases�';
+    status='Checking GitHub Releases…';
     draw();
     const value=await check();
     checking=false;
