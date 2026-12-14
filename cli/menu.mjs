@@ -12,8 +12,18 @@ const logo = [
   ' ████   ████  ██  ██   ███   ██████ ██ ██████',
   '    ▀▀',
 ];
+export function wrapLine(line, width) {
+  const rows = [];
+  while (line.length > width) {
+    const space = line.lastIndexOf(' ', width);
+    const end = space > 0 ? space : width;
+    rows.push(line.slice(0, end));
+    line = line.slice(end + (space > 0 ? 1 : 0));
+  }
+  return [...rows, line];
+}
 export function frame({title, items, index, version, status, info=[], offset=0, onLimit, hint}, columns, rows) {
-  const width = Math.min(66, Math.max(1, columns-3));
+  const width = Math.min(info.length ? 140 : 66, Math.max(1, columns-3));
   const left = ' '.repeat(Math.max(0,Math.floor((columns-width)/2)));
   const lines = [];
   const add = (text='', style=muted) => lines.push(left+style(text.slice(0,width)));
@@ -35,7 +45,7 @@ export function frame({title, items, index, version, status, info=[], offset=0, 
   if (large && rows>=items.length+15) add();
   const room = Math.max(1,rows-lines.length-4);
   if (info.length) {
-    const wrapped = info.flatMap(line=>line.match(new RegExp('.{1,'+Math.max(1,width-3)+'}','gu'))||['']);
+    const wrapped = info.flatMap(line => wrapLine(line, Math.max(1,width-2)));
     const first = Math.min(offset, Math.max(0,wrapped.length-room)); onLimit?.(first);
     wrapped.slice(first,first+room).forEach(line=>add('  '+line,white));
   } else {

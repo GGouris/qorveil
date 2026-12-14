@@ -1,3 +1,4 @@
+import { rpcFetch } from './rpc.mjs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import {
@@ -57,8 +58,7 @@ function connect(url) {
   return new Connection(parsed.href, {
     commitment: 'confirmed',
     disableRetryOnRateLimit: true,
-    fetch: (url, params) =>
-      fetch(url, { ...params, signal: AbortSignal.timeout(20000), redirect: 'error' }),
+    fetch: rpcFetch,
   });
 }
 async function network(rpc) {
@@ -193,7 +193,8 @@ export async function wallets(version) {
     await network(rpc);
     ui.guard();
     if (action === 'Faucet') {
-      const target = await ui.choose('Request 1 Devnet SOL', [
+      const publicRpc = new URL(rpc.rpcEndpoint).hostname === new URL(standard).hostname;
+      const target = await ui.choose('Get Devnet SOL', [
         'Fee account · for activation',
         'Vault · after activation',
       ]);
@@ -202,15 +203,19 @@ export async function wallets(version) {
         await session.refresh();
         if (!session.active) throw Error('Activate your vault first');
       }
+      const instructions = (note) => ui.page('Solana Devnet Faucet', [
+        note, 'https://faucet.solana.com', '',
+        target ? 'Vault address' : 'Fee account address', String(key),
+        '', 'Paste this address on the site, then check Overview.',
+      ]);
+      if (publicRpc) return instructions('Request test SOL on the official site.');
       if (!(await ui.confirm('Request 1 test SOL for\n' + key))) return;
       ui.view('Faucet', ['Requesting test SOL…']);
       let sig;
       try {
         sig = await rpc.requestAirdrop(key, 1000000000);
       } catch {
-        throw Error(
-          'Faucet unavailable or rate limited. Try https://faucet.solana.com with ' + key,
-        );
+        return instructions('No RPC confirmation. Check Overview before requesting again.');
       }
       return ui.page('Airdrop requested', [link(sig), 'Refresh balances to check confirmation.']);
     }

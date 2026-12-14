@@ -120,7 +120,7 @@ Use **↑ / ↓** to select a mode, **→** to open it and **←** to go back. T
 
 1. Choose **Terminal CLI → My wallets**. Create a wallet with a new password of at least 12 characters or import a Qorveil encrypted JSON backup. Use Enter to submit text and Esc to cancel.
 2. Choose **Export backup**. The CLI writes an encrypted JSON file to the current directory. Keep a separate copy and store your password separately. Unlock or switch between saved vaults by address.
-3. Use **Faucet → Fee account** to request one Devnet SOL. If the RPC rate-limits requests, use [Solana Faucet](https://faucet.solana.com) with the fee address. Wait for the balance to appear in **Overview**, then select **Activate vault**.
+3. Choose **Faucet > Fee account** and paste the displayed address into [Solana Faucet](https://faucet.solana.com). Custom RPCs can request 1 test SOL directly. If a request times out, check Overview before requesting again. Wait for the balance to appear in **Overview**, then select **Activate vault**.
 4. Open **Receive → Vault** for the deposit address and QR code. **Send** supports SOL, SPL and plain Token-2022 mints. Review the asset, amount and recipient before confirming. Check **History** for the vault or fee account. If interrupted, resume the withdrawal on the same device.
 
 The CLI locks after five minutes of inactivity. Encrypted wallets, pending withdrawals and RPC preferences live in the user home directory under .qorveil/devnet. Browser storage is separate. Encrypted backups work across both interfaces. Pending requests stay local. RPC settings apply to My wallets only. Use a trusted public HTTPS Devnet endpoint without credentials. The URL is saved as plain text.

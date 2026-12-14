@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import { rpcFetch } from './rpc.mjs';
 import {readFileSync,existsSync} from 'node:fs';
 const version = JSON.parse(readFileSync(new URL('./package.json',import.meta.url))).version;
 const demo = '798HttGjKuzoiwSWzfVwCCbchvCy6e7byTFkzSFEfoaE';
@@ -12,7 +13,7 @@ const actions = [
 ];
 const help = 'Qorveil · Solana Devnet\nnode cli/qorveil.mjs [web|cli|--check-update|--version|status|network|address]\nnode cli/qorveil.mjs balance|history|tokens|account|explorer [public address]';
 async function rpc(method,params=[]) {
-  const response = await fetch('https://api.devnet.solana.com',{
+  const response = await rpcFetch('https://api.devnet.solana.com',{
     method:'POST',headers:{'content-type':'application/json'},
     body:JSON.stringify({jsonrpc:'2.0',id:1,method,params}),signal:AbortSignal.timeout(12000)
   });
