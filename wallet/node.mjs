@@ -1,4 +1,5 @@
 export { createCore, Connection, genesis } from './core.mjs';
+export { PublicKey, SystemProgram, Transaction } from '@solana/web3.js';
 export { formatAmount } from './amounts.mjs';
 import qr from 'qrcode-generator';
 export function addressQR(value) {

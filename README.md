@@ -98,9 +98,11 @@ Creating a missing recipient token account can require an additional transaction
 
 ## Try the wallet
 
-### Qorveil Devnet v0.2.0
+### Qorveil Devnet v0.2.1
 
-[Download the ready-to-run ZIP](https://github.com/GGouris/qorveil/releases/download/v0.2.0/Qorveil-Devnet-v0.2.0.zip) · [Release notes](https://github.com/GGouris/qorveil/releases/tag/v0.2.0) · [Project website](https://qorveil.xyz)
+**New in 0.2.1** — Fund your active vault from the fee account, inspect token details and browse 30 recent transactions per account in the terminal or browser. The web wallet adds a responsive layout, a local wallet picker, QR codes and a five-minute idle lock. CLI menus now explain the selected action.
+
+[Download the ready-to-run ZIP](https://github.com/GGouris/qorveil/releases/download/v0.2.1/Qorveil-Devnet-v0.2.1.zip) · [Release notes](https://github.com/GGouris/qorveil/releases/tag/v0.2.1) · [Project website](https://qorveil.xyz)
 
 Install **Node.js 22 or later**, extract the ZIP and run this command from the extracted folder.
 
@@ -291,3 +293,13 @@ The JavaScript suite includes an independent verifier comparison against OpenSSL
 Useful next steps include adversarial tests for account substitution and replay, recovery tests at every interruption point, reproducible deployment verification, and measurements of fees, compute and signing time across devices.
 
 For reproducible bugs, [open an issue](https://github.com/GGouris/qorveil/issues) with the commit, environment, expected behavior and observed result. Keep private keys, passwords, backups, unexpired signed requests and exploitable vulnerability details out of public issues.
+
+## Web wallet · Devnet
+Run `node cli/qorveil.mjs web` and open the loopback URL printed in the terminal. Use the same browser profile, host and port to return to your saved wallets. The CLI stores backups separately. To move between interfaces, export an encrypted JSON backup and restore it with the same password.
+
+- **Devnet** opens network status, custom HTTPS RPC settings and release links. Browser RPC providers must allow cross-origin requests. Use the CLI for automatic package installation.
+- **Fee account** receives test SOL and pays fees. Activate the vault before funding it. **Fund vault** shows the fee and remaining balance before confirmation.
+- **Overview** shows asset details and the latest 30 operations per account. **Security** exports backups. Verify your backup before funding.
+- **Lock** ends the session and returns to the wallet picker. The wallet also locks after five minutes of inactivity.
+
+This Devnet release is unaudited. Use only test funds.

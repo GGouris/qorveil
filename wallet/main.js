@@ -3,16 +3,37 @@ import { createCore, storage, Connection } from './core.mjs';
 import { SystemProgram, Transaction } from '@solana/web3.js';
 const $ = (id) => document.getElementById(id);
 const status = (text) => (document.querySelector('output').textContent = text);
-const rpc = new Connection(location.origin + '/rpc', 'confirmed');
+
+import qr from 'qrcode-generator'
+import {PublicKey,genesis} from './core.mjs'
+import {fundVault} from './fund.mjs'
+import {tokenCards} from '../cli/tokens.mjs'
+import {rpcFetch} from './retry.mjs'
+const connect=url=>new Connection(url,{commitment:'confirmed',fetch:rpcFetch,disableRetryOnRateLimit:true})
+const custom=sessionStorage.getItem('qv.rpc')
+const rpc=connect(custom||location.origin+'/rpc')
+let last=Date.now(),timer,expired=false
+function lock(){expired=true;core.lock();payer=null;location.reload()}
+function guard(){if(expired||Date.now()-last>=300000){lock();throw Error('Locked')}}
+function touch(){if(!payer)return;if(Date.now()-last>=300000)return lock();last=Date.now();clearTimeout(timer);timer=setTimeout(lock,300000)}
+for(const event of ['pointerdown','keydown','wheel'])window.addEventListener(event,touch)
+document.addEventListener('visibilitychange',()=>{if(payer&&Date.now()-last>=300000)lock()})
+
 let vault,
   payer,
   assets = [],
   active = false,
   busy = false;
+function review(message){
+ guard()
+ const answer=window.confirm(message)
+ guard()
+ return answer
+}
 const core = createCore({
   rpc,
-  localStorage,
-  confirm: (message) => window.confirm(message),
+  localStorage, guard,
+  confirm: (message) => review(message),
   status,
 });
 const { pending, confirmTx } = core;
@@ -24,8 +45,9 @@ async function run(fn) {
   busy = true;
   status('Working…');
   document.querySelectorAll('button,input,select').forEach((el) => (el.disabled = true));
+  $('lock').disabled=false;
   try {
-    await fn();
+    await fn();if(document.querySelector('output').textContent==='Working…')status('');
   } catch (e) {
     status(e.message || 'Unable to complete request');
   } finally {
@@ -39,43 +61,65 @@ function bind(id, fn) {
 function backup() {
   const link = document.createElement('a');
   link.href = URL.createObjectURL(
-    new Blob([localStorage.getItem(storage)], { type: 'application/json' }),
+    new Blob([localStorage.getItem(current)], { type: 'application/json' }),
   );
   link.download = 'qorveil-' + vault + '.json';
-  link.click();
+  document.body.append(link);link.click();link.remove();
   setTimeout(() => URL.revokeObjectURL(link.href), 30000);
 }
-async function unlock(imported) {
-  const password = $('password').value;
 
-  const previous = localStorage.getItem(storage);
-  if (imported !== undefined && !imported) throw Error('Empty backup');
-  const record = await core.open(password, imported ?? previous);
-  if (
-    imported &&
-    previous &&
-    previous !== record &&
-    !confirm('Replace the saved wallet? Back up the current wallet first.')
-  ) {
-    core.lock();
-    return status('Restore cancelled');
-  }
-  vault = core.vault;
-  payer = core.payer;
-  localStorage.setItem(storage, record);
-  $('password').value = '';
-  if (!previous && !imported) backup();
-  await show();
+let current=storage,imported
+const saved=Object.keys(localStorage).filter(k=>k===storage||k.startsWith('qv.wallet:'))
+saved.forEach(k=>$('saved').add(new Option(k===storage?'Original wallet':short(k.slice(10)),k)))
+$('saved').add(new Option('Create new wallet',''))
+$('pick').hidden=$('create').hidden=!saved.length
+function choose(){
+ imported=undefined;$('file').textContent='';$('restore').value=''
+ current=$('saved').value
+ $('password').value='';$('welcome').textContent=current?'Unlock your vault':'Create a vault'
+ $('hint').textContent=current?'Open the encrypted wallet saved in this browser.':'Save the encrypted backup when prompted. A lost password cannot be recovered.'
+ $('open').textContent=current?'Unlock wallet':'Create & save backup'
+ $('password').autocomplete=current?'current-password':'new-password'
+}
+function compact(n,d){return d?fmt(n,d).replace(/0+$/,'').replace(/\.$/,''):fmt(n,d)}
+function short(x){return String(x).slice(0,6)+'…'+String(x).slice(-5)}
+$('saved').onchange=choose
+$('create').onclick=()=>{$('saved').value='';choose();$('password').focus()}
+$('import').onclick=()=>$('restore').click()
+$('restore').onchange=()=>{
+ imported=$('restore').files[0];if(!imported)return choose()
+ $('file').textContent=imported.name;$('welcome').textContent='Restore backup'
+ $('hint').textContent='Use the password for this file. Existing wallets stay saved.'
+ $('open').textContent='Restore & unlock'
+}
+choose()
+async function unlock(){
+ const fresh=!current&&!imported
+ if(imported?.size>65536)throw Error('Backup too large')
+ const raw=imported?await imported.text():current?localStorage.getItem(current):null
+ if(!fresh&&!raw)throw Error('Missing wallet record')
+ const record=await core.open($('password').value,raw)
+ vault=core.vault
+ const key=fresh||imported?'qv.wallet:'+vault:current
+ if(localStorage.getItem(key)&&localStorage.getItem(key)!==record){core.lock();throw Error('This wallet is already saved. Select it to unlock.')}
+ localStorage.setItem(key,record);current=key
+ payer=core.payer;last=Date.now();touch();$('password').value=''
+ if(fresh){backup();$("backupNote").hidden=false}
+ await show()
 }
 async function show() {
-  $('gate').hidden = true;
+  $('messages').append($('notice'));$('gate').hidden = true;
   $('dashboard').hidden = false;
   $('lock').hidden = false;
   for (const b of document.querySelectorAll('[data-tab]'))
     b.hidden = !payer && b.dataset.tab !== 'overview';
   $('mode').textContent = payer ? 'MY VAULT' : 'DEMO VAULT · VIEW ONLY';
-  $('address').textContent = String(vault);
+  $('address').textContent = short(vault);$('address').title=String(vault);
   if (payer) $('feeAddress').textContent = String(payer.publicKey);
+  for(const b of document.querySelectorAll('[data-go],#receive,#scope'))b.hidden=!payer
+  $('lock').textContent=payer?'Lock':'Exit demo'
+  $('lock').disabled=false
+  $('password').value=''
   await refresh();
 }
 function link(parent, text, path) {
@@ -87,34 +131,44 @@ function link(parent, text, path) {
   parent.append(a);
 }
 async function refresh() {
+  if(!payer){
+    if(await rpc.getGenesisHash()!==genesis)throw Error('Wrong network')
+    const native=await rpc.getAccountInfo(vault)
+    if(native&&String(native.owner)!=='6xefukNPU1fXJyeei6FdSaJymmkr7V3vBRNg1BYb3k8Z'&&String(native.owner)!==String(SystemProgram.programId)){
+      details('Public account',[String(vault),'Owner '+native.owner,'Data '+native.data.length+' bytes','Including rent '+fmt(native.lamports,9)+' SOL'],'address/'+vault)
+      await historyList()
+      return
+    }
+  }
   assets = await core.refresh();
   active = core.active;
-  $('total').textContent = fmt(assets[0].balance, 9) + ' SOL';
+  if(payer){
+    $('mode').textContent=active?'MY VAULT · ACTIVE':'MY VAULT · SETUP'
+    document.querySelector('[data-go=payment]').hidden=!active
+    document.querySelector('[data-go=fees]').textContent=active?'＋ Fund vault':'Set up vault'
+  }
+  $('total').textContent = compact(assets[0].balance, 9) + ' SOL';
   if (payer) {
-    $('feeBalance').textContent = fmt(await rpc.getBalance(payer.publicKey), 9) + ' Devnet SOL';
+    $('feeBalance').textContent = compact(await rpc.getBalance(payer.publicKey), 9) + ' Devnet SOL';
     $('activation').hidden = $('initialize').hidden = active;
     $('send').hidden = !active;
     $('send').textContent = pending() ? 'Resume withdrawal' : 'Review withdrawal';
-    $('cancel').hidden = !pending();
+    $('cancel').hidden = !pending(); $('fields').hidden=!active||!!pending();
   }
   $('assets').replaceChildren();
-  $('asset').replaceChildren();
-  assets.forEach((a, i) => {
-    const row = document.createElement('div');
-    row.textContent = fmt(a.balance, a.decimals);
-    link(row, a.label, 'address/' + (a.source || vault));
-    $('assets').append(row);
-    $('asset').add(new Option(a.label, String(i)));
-  });
-  $('history').replaceChildren();
-  for (const item of await rpc.getSignaturesForAddress(vault, { limit: 8 })) {
-    link(
-      $('history'),
-      (item.err ? 'Failed' : item.confirmationStatus) + ' · ' + item.signature.slice(0, 14) + '…',
-      'tx/' + item.signature,
-    );
-  }
-  status(active ? '' : 'Fund the fee address, then activate your vault before depositing assets.');
+  const previousAsset=$('asset').selectedOptions[0]?.dataset.key; $('asset').replaceChildren();
+  $('funding').hidden=!payer||!active
+  $('receive').hidden=!payer||!active
+  $('fields').hidden=!active||!!pending()
+  $('air').hidden=!custom
+  assets.forEach((a,i)=>{
+    const option=new Option(a.label+' · '+fmt(a.balance,a.decimals),String(i))
+    option.dataset.key=String(a.source||'SOL');$('asset').add(option)
+    if(previousAsset===option.dataset.key)option.selected=true
+  })
+  renderAssets([])
+  await Promise.all([historyList().catch(e=>$('history').textContent=e.message),tokenCards(assets,rpc,PublicKey).then(renderAssets).catch(()=>{})])
+  status(active || !payer ? '' : 'Fund the fee address, then activate your vault before depositing assets.');
 }
 
 bind('initialize', async () => {
@@ -122,7 +176,7 @@ bind('initialize', async () => {
 });
 for (const id of ['phantom', 'solflare'])
   bind(id, async () => {
-    const provider = id === 'phantom' ? window.phantom?.solana : window.solflare;
+    if(await rpc.getGenesisHash()!==genesis)throw Error('Wrong network');guard();const provider = id === 'phantom' ? window.phantom?.solana : window.solflare;
     requireThat(provider, 'Install or unlock ' + id);
     await provider.connect();
     const tx = new Transaction({
@@ -137,8 +191,8 @@ for (const id of ['phantom', 'solflare'])
       }),
     );
     if (!confirm('Send 0.01 Devnet SOL to the fee address?')) return status('Cancelled');
-    const signed = await provider.signTransaction(tx);
-    await confirmTx(await rpc.sendRawTransaction(signed.serialize()));
+    guard();const signed = await provider.signTransaction(tx);
+    guard();await confirmTx(await rpc.sendRawTransaction(signed.serialize()));
     await refresh();
   });
 
@@ -152,10 +206,10 @@ bind('send', async () => {
     });
   } finally {
     $('send').textContent = pending() ? 'Resume withdrawal' : 'Review withdrawal';
-    $('cancel').hidden = !pending();
+    $('cancel').hidden = !pending();$('fields').hidden=!active||!!pending();
   }
   if (!signature) return;
-  await refresh().catch(() => {});
+  $('amount').value='';$('to').value='';await refresh().catch(() => {});
   status('Withdrawal confirmed');
   link(document.querySelector('output'), 'View transaction', 'tx/' + signature);
 });
@@ -163,12 +217,6 @@ bind('send', async () => {
 bind('cancel', async () => {
   if (await core.cancel()) await refresh();
 });
-$('open').textContent = localStorage.getItem(storage) ? 'Unlock vault' : 'Create vault';
-
-if (localStorage.getItem(storage)) {
-  $('welcome').textContent = 'Unlock your vault';
-  $('hint').textContent = 'Enter your password to open the vault saved in this browser.';
-}
 $('auth').onsubmit = (e) => {
   e.preventDefault();
   run(() => unlock());
@@ -176,13 +224,18 @@ $('auth').onsubmit = (e) => {
 const tabs = document.querySelectorAll('[data-tab]');
 for (const b of tabs)
   b.onclick = () => {
+    $('help').textContent=({overview:'',payment:'Send assets from the active vault to a Devnet address.',fees:'Receive test SOL here first, then activate or fund your vault.',security:'Export your wallet before clearing browser data.'})[b.dataset.tab]
     for (const t of tabs) {
       $(t.dataset.tab).hidden = t !== b;
       t.setAttribute('aria-pressed', String(t === b));
     }
   };
 
-$('restore').onchange = () => run(async () => unlock(await $('restore').files[0].text()));
+
+bind('lookup',async()=>{
+ const key=new PublicKey($('publicKey').value.trim())
+ core.watch(String(key));vault=core.vault;await show()
+})
 bind('watch', async () => {
   core.watch('798HttGjKuzoiwSWzfVwCCbchvCy6e7byTFkzSFEfoaE');
   vault = core.vault;
@@ -197,9 +250,120 @@ bind('copy', async () => {
   await navigator.clipboard.writeText(String(vault));
   status('Vault address copied');
 });
-$('lock').onclick = () => location.reload();
+$('lock').onclick = lock;
 
 bind('copyBackup', async () => {
-  await navigator.clipboard.writeText(localStorage.getItem(storage));
+  await navigator.clipboard.writeText(localStorage.getItem(current));
   status('Encrypted backup copied. Save it as a JSON file and keep the password separately.');
 });
+
+const el=(tag,text)=>{const n=document.createElement(tag);n.textContent=text;return n}
+const content=$('content')
+function details(title,lines,path){
+ $('heading').textContent=title
+ content.replaceChildren(...lines.map(x=>el('code',x)))
+ if(path)link(content,'View in Explorer ↗',path)
+ $('modal').showModal()
+}
+$('close').onclick=()=>$('modal').close()
+$('done').onclick=()=>$('prefs').close()
+function receive(key,title){
+ details(title,[String(key)],'address/'+key)
+ const q=qr(0,'M');q.addData(String(key));q.make()
+ const canvas=document.createElement('canvas'),n=q.getModuleCount()
+ canvas.width=canvas.height=(n+8)*6
+ const ctx=canvas.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height)
+ ctx.fillStyle='#06131a'
+ for(let y=0;y<n;y++)for(let x=0;x<n;x++)if(q.isDark(y,x))ctx.fillRect((x+4)*6,(y+4)*6,6,6)
+ const copy=el('button','Copy address')
+ copy.onclick=async()=>{try{await navigator.clipboard.writeText(String(key));copy.textContent='Copied'}catch{copy.textContent='Select the address above'}}
+ content.prepend(canvas);content.append(copy)
+ const faucet=el('a','Get test SOL ↗');faucet.href='https://faucet.solana.com';faucet.target='_blank';faucet.rel='noreferrer';content.append(faucet)
+}
+$('receive').onclick=()=>receive(vault,'Receive · Vault')
+$('feeQR').onclick=()=>receive(payer.publicKey,'Receive · Fee account')
+for(const b of document.querySelectorAll('[data-go]'))b.onclick=()=>Array.from(tabs).find(t=>t.dataset.tab===b.dataset.go).click()
+document.querySelector('[data-tab=overview]').click()
+function row(title,note,value,click){
+ const b=el('button',''),s=el('span',title)
+ s.append(el('small',note));b.className='row';b.append(s,el('b',value));b.onclick=click;return b
+}
+function renderAssets(cards){
+ $('assets').replaceChildren(...assets.map((a,i)=>{
+ const name=cards[i-1]?.details[0].slice(9).trim(),ticker=cards[i-1]?.details[1].slice(9).trim()
+ const label=[name,ticker].filter(x=>x&&x!=='Unavailable').join(' · ')||a.label.split(' ')[0]
+ return row(i?label:'Solana',i?a.label.split(' ')[0]+' · '+short(a.mint):'Native · SOL',compact(a.balance,a.decimals),()=>
+ details(label,cards[i-1]?.details.slice(0,10)||[a.label,'Decimals '+a.decimals,String(a.source||vault)],'address/'+(a.mint||vault)))
+ }))
+}
+bind('inspect',async()=>{
+ const a=await rpc.getAccountInfo(vault)
+ details('Vault account',[String(vault),...(a?['Owner '+a.owner,'Data '+a.data.length+' bytes','Executable '+a.executable,'Including rent '+fmt(a.lamports,9)+' SOL']:['Not activated'])],'address/'+vault)
+})
+async function historyList(){
+ const parent=$('history'),key=$('scope').selectedIndex?payer.publicKey:vault
+ parent.textContent='Loading activity…'
+ const list=await rpc.getSignaturesForAddress(key,{limit:30})
+ parent.textContent=list.length?'':'No transactions yet.'
+ let day
+ for(const item of list){
+ const d=item.blockTime?new Date(item.blockTime*1000):null
+ const date=d?.toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'})||'Unknown date'
+ if(day!==date){parent.append(el('h3',date));day=date}
+ const sig=item.signature,state=item.err?'Failed':item.confirmationStatus||'Observed'
+ const b=row(short(sig),(d?.toLocaleTimeString()||'—')+' · Slot '+item.slot,state,()=>run(async()=>{
+ const tx=await rpc.getTransaction(sig,{maxSupportedTransactionVersion:1}).catch(()=>null)
+ const keys=tx?.transaction.message.staticAccountKeys||tx?.transaction.message.accountKeys||[]
+ const i=keys.findIndex(k=>String(k)===String(key))
+ const delta=i>=0&&tx.meta?tx.meta.postBalances[i]-tx.meta.preBalances[i]:null
+ details('Transaction',[...(Number.isSafeInteger(delta)?['SOL change '+(delta<0?'-':'+')+fmt(Math.abs(delta),9)]:[]),date+' '+(d?.toLocaleTimeString()||''),state+' · Slot '+item.slot,sig,
+ tx?.meta?'Fee '+fmt(tx.meta.fee,9)+' SOL':'Fee unavailable',...(tx?.transaction.message.staticAccountKeys||tx?.transaction.message.accountKeys||[]).slice(0,1).map(k=>'Fee payer '+k)],'tx/'+sig)
+ }))
+ if(item.err)b.classList.add('bad')
+ parent.append(b)
+ }
+}
+$('scope').onchange=()=>run(historyList)
+bind('fund',async()=>{
+ const sig=await fundVault(core,rpc,{guard,read:()=>$('deposit').value,confirm:review,view:t=>status(t+'…')},{Transaction,SystemProgram,genesis})
+ if(!sig)return status('Deposit cancelled')
+ $('deposit').value=''
+ await refresh().catch(()=>{})
+ status('Deposit confirmed');link(document.querySelector('output'),'View transaction','tx/'+sig)
+})
+bind('air',async()=>{
+ if(await rpc.getGenesisHash()!==genesis)throw Error('Wrong network')
+ if(!confirm('Request 1 Devnet SOL for '+payer.publicKey+'?'))return
+ guard()
+ const sig=await rpc.requestAirdrop(payer.publicKey,1e9)
+ status('Request submitted');link(document.querySelector('output'),'Explorer','tx/'+sig)
+})
+$('settings').onclick=async()=>{
+ $('prefs').showModal();$('url').value=custom||''
+ $('network').textContent='Checking Devnet…';$('version').textContent='Checking releases…'
+ fetch('https://api.github.com/repos/GGouris/qorveil/releases/latest',{signal:AbortSignal.timeout(8000)}).then(r=>r.json()).then(r=>{
+ if(!r.tag_name)throw Error()
+ $('version').textContent=r.tag_name==='v0.2.1'?'Up to date':'Latest release '+r.tag_name+' · Check downloads'
+ }).catch(()=>$('version').textContent='Update check unavailable')
+ try{
+ const program=new PublicKey('6xefukNPU1fXJyeei6FdSaJymmkr7V3vBRNg1BYb3k8Z')
+ const [hash,info,a]=await Promise.all([rpc.getGenesisHash(),rpc.getEpochInfo(),rpc.getAccountInfo(program)])
+ if(hash!==genesis)throw Error()
+ $('network').textContent='Epoch '+info.epoch+' · Slot '+info.absoluteSlot+' · Program '+(a?.executable?'executable':'unavailable')
+ link($('network'),'Program ↗','address/'+program)
+ }catch{$('network').textContent='Unable to verify Devnet. Check your connection.'}
+}
+$('apply').onclick=async()=>{
+ $('apply').disabled=true
+ try{
+ const url=$('url').value.trim()
+ if(url){
+ const u=new URL(url)
+ if(u.protocol!=='https:'||u.username||u.password||u.hash||await connect(url).getGenesisHash()!==genesis)throw Error()
+ sessionStorage.setItem('qv.rpc',url)
+ }else sessionStorage.removeItem('qv.rpc')
+ lock()
+ }catch{$('network').textContent='Use an HTTPS Solana Devnet endpoint that allows browser requests.'}
+ finally{$('apply').disabled=false}
+}
+for(const [id,hint] of Object.entries({lock:'End this session and switch wallets',settings:'Network, RPC settings and updates',inspect:'View ownership, rent and Explorer',watch:'View a public vault without a password',fund:'Check amount and fee before signing',refresh:'Reload balances and recent transactions',cancel:'Close a pending withdrawal session',receive:'Show vault address and QR code',feeQR:'Show the address for network fees'}))$(id).title=hint

@@ -10,7 +10,7 @@ const allowed = new Set([
   'getTokenAccountsByOwner',
   'getSignaturesForAddress',
   'getLatestBlockhash',
-  'getSlot',
+  'getSlot','getEpochInfo','getTransaction','getFeeForMessage','getMultipleAccounts',
   'sendTransaction',
   'getSignatureStatuses',
 ]);
@@ -48,7 +48,7 @@ http
         'Content-Type': type[req.url] + '; charset=utf-8',
         'Cache-Control': 'no-store',
         'Content-Security-Policy':
-          "default-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'",
+          "default-src 'self'; connect-src 'self' https:; form-action 'none'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'",
       });
       res.end(fs.readFileSync(__dirname + (req.url === '/' ? '/index.html' : req.url)));
     } catch {

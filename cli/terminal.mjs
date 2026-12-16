@@ -66,6 +66,19 @@ export function terminal(version, onIdle, timeout = 300000) {
       rejectInput = null;
     });
   }
+  function timeline(title, events, initial = 0) {
+    let cursor = initial;
+    const draw = () => stdout.write(frame({
+      title: title+'  /  '+(cursor+1)+' of '+events.length,
+      version, status, items: [], timeline: {events,cursor},
+    }, stdout.columns || 80, stdout.rows || 24));
+    return prompt(draw, (_,key,resolve) => {
+      if (key.name==='return' || key.name==='right') return resolve(cursor);
+      if (key.name==='up') cursor=Math.max(0,cursor-1);
+      if (key.name==='down') cursor=Math.min(events.length-1,cursor+1);
+      draw();
+    });
+  }
   function choose(title, options, initial = 0) {
     let index = initial;
     const draw = () => view(title, [], options, index);
@@ -155,6 +168,7 @@ export function terminal(version, onIdle, timeout = 300000) {
   }
   touch();
   return {
+    timeline,
     choose,
     read,
     page,

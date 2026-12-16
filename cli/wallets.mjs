@@ -16,7 +16,10 @@ import {
 } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { terminal, Cancelled } from './terminal.mjs';
+import { eventTime, eventStatus } from './menu.mjs';
 import core from './core.cjs';
+import { fundVault } from './fund.mjs';
+import { tokenCards, describe } from './tokens.mjs';
 const { Connection, createCore, genesis, formatAmount, addressQR } = core;
 const root = join(homedir(), '.qorveil', 'devnet');
 const endpoint = join(root, 'rpc.txt');
@@ -65,6 +68,8 @@ async function network(rpc) {
   if ((await rpc.getGenesisHash()) !== genesis) throw Error('Expected Solana Devnet');
 }
 export async function wallets(version) {
+  // Let Node flush dependency warnings before switching to the alternate screen.
+  await new Promise(resolve => setImmediate(resolve));
   mkdirSync(root, { recursive: true, mode: 0o700 });
   let wallet,
     file,
@@ -172,6 +177,11 @@ export async function wallets(version) {
       fee = String(session.payer.publicKey);
 
     ui.view(action, ['Loading…']);
+    if (action === 'Fund vault') {
+      const sig = await fundVault(session, rpc, ui);
+      if (sig) await ui.page('Vault funded on Devnet', [link(sig), 'Open Overview to refresh balances.']);
+      return;
+    }
     if (action === 'Receive') {
       const chosen = await ui.choose('Receive · choose address', [
         'Vault · SOL and tokens',
@@ -220,44 +230,42 @@ export async function wallets(version) {
       return ui.page('Airdrop requested', [link(sig), 'Refresh balances to check confirmation.']);
     }
     if (action === 'History') {
-      const key = (await ui.choose('Recent transactions', ['Vault', 'Fee account']))
-        ? session.payer.publicKey
-        : session.vault;
-      const list = await rpc.getSignaturesForAddress(key, { limit: 15 });
+      const feeAccount = await ui.choose('Recent transactions', ['Vault', 'Fee account']);
+      const key = feeAccount ? session.payer.publicKey : session.vault;
+      const list = await rpc.getSignaturesForAddress(key, { limit: 30 });
       if (!list.length) throw Error('No transactions yet');
-      const tx =
-        list[
-          await ui.choose(
-            'Recent transactions',
-            list.map(
-              (t) =>
-                (t.err ? 'Failed' : 'Success') +
-                '  ' +
-                (t.blockTime ? new Date(t.blockTime * 1000).toISOString().slice(0, 16) : t.slot) +
-                '  ' +
-                t.signature.slice(0, 9),
-            ),
-          )
-        ];
-      const details = await rpc
-        .getTransaction(tx.signature, { maxSupportedTransactionVersion: 1 })
-        .catch(() => null);
-      const rows = [
-        'Status  ' + (tx.err ? 'Failed' : tx.confirmationStatus),
-        'Slot  ' + tx.slot,
-        link(tx.signature),
-      ];
-      if (details?.meta) {
-        rows.push('Network fee  ' + formatAmount(details.meta.fee, 9) + ' SOL');
-        const keys =
-          details.transaction.message.staticAccountKeys || details.transaction.message.accountKeys;
-        const i = keys.findIndex((k) => k.equals(key));
-        if (i >= 0) {
-          const delta = details.meta.postBalances[i] - details.meta.preBalances[i];
-          rows.push('SOL change  ' + (delta < 0 ? '-' : '+') + formatAmount(Math.abs(delta), 9));
+      let cursor = 0;
+      while (true) {
+        cursor = await ui.timeline(feeAccount ? 'Fee account history' : 'Vault history', list, cursor);
+        const tx = list[cursor];
+        try {
+          await showDetails(tx);
+        } catch (error) {
+          if (!(error instanceof Cancelled) || process.exitCode) throw error;
         }
       }
-      return ui.page('Transaction details', rows);
+      async function showDetails(tx) {
+        const details = await rpc
+          .getTransaction(tx.signature, { maxSupportedTransactionVersion: 1 })
+          .catch(() => null);
+        const rows = [
+          eventTime(tx).join('  ')+'  local',
+          'Status  ' + eventStatus(tx),
+          'Slot  ' + tx.slot,
+          link(tx.signature),
+        ];
+        if (details?.meta) {
+          rows.push('Network fee  ' + formatAmount(details.meta.fee, 9) + ' SOL');
+          const keys =
+            details.transaction.message.staticAccountKeys || details.transaction.message.accountKeys;
+          const i = keys.findIndex((k) => k.equals(key));
+          if (i >= 0) {
+            const delta = details.meta.postBalances[i] - details.meta.preBalances[i];
+            rows.push('SOL change  ' + (delta < 0 ? '-' : '+') + formatAmount(Math.abs(delta), 9));
+          }
+        }
+        return ui.page('Transaction details', rows);
+      }
     }
     if (action === 'Close pending session') {
       if (!session.pending()) throw Error('No pending withdrawal');
@@ -268,6 +276,17 @@ export async function wallets(version) {
     const pending = session.pending();
     const assets = await session.refresh();
     ui.guard();
+    if (action === 'Tokens') {
+      const cards=await tokenCards(assets,rpc,core.PublicKey);
+      if (!cards.length) return ui.page('Tokens',['No token accounts found.']);
+      let cursor=0;
+      while (!process.exitCode) {
+        cursor=await ui.choose('Tokens', cards.map(c=>c.label),cursor);
+        try { await ui.page('Token details',cards[cursor].details); }
+        catch (error) { if (!(error instanceof Cancelled) || process.exitCode) throw error; }
+      }
+      return;
+    }
     if (action === 'Overview') {
       const balance = await rpc.getBalance(session.payer.publicKey);
       return ui.page('Portfolio', [
@@ -278,7 +297,7 @@ export async function wallets(version) {
         fee,
         '',
         'Available after rent',
-        ...assets.map((a) => formatAmount(a.balance, a.decimals) + ' ' + a.label),
+        ...assets.map((a) => a.mint ? describe(a).label : formatAmount(a.balance, a.decimals) + ' SOL'),
         pending ? 'Pending: ' + pending.summary : '',
       ]);
     }
@@ -313,6 +332,8 @@ export async function wallets(version) {
       const options = wallet
         ? [
             'Overview',
+            'Fund vault',
+            'Tokens',
             'Receive',
             wallet.hasPending() ? 'Resume withdrawal' : 'Send',
             'History',

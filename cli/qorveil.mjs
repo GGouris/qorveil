@@ -30,7 +30,7 @@ function validate(address) {
   const bytes = address.match(/^1*/)[0].length + (n ? Math.ceil(n.toString(16).length/2) : 0);
   if (bytes !== 32) throw Error('Invalid Solana address');
 }
-async function run(cmd,address=demo) {
+async function run(cmd,address=demo,interactive=false) {
   if (cmd==='wallets'|| !actions.some(row=>row[1]===cmd)) throw Error(help);
   validate(address);
   if (cmd==='address') return demo;
@@ -58,6 +58,21 @@ async function run(cmd,address=demo) {
     return [address,'Owner  '+value.owner,'Data size  '+(value.space??'unknown'),'Executable  '+value.executable].join('\n');
   }
   if (cmd==='tokens') {
+    if (interactive) {
+      const {default:core}=await import('./core.cjs');
+      const {tokenCards}=await import('./tokens.mjs');
+      const connection=new core.Connection('https://api.devnet.solana.com',{commitment:'confirmed',fetch:rpcFetch,disableRetryOnRateLimit:true});
+      const assets=[];
+      for(const id of ['TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA','TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb']) {
+        const token=new core.PublicKey(id);
+        const list=await connection.getParsedTokenAccountsByOwner(new core.PublicKey(address),{programId:token});
+        for(const {pubkey,account} of list.value) {
+          const {mint,tokenAmount}=account.data.parsed.info;
+          assets.push({label:id.startsWith('Tokenkeg')?'SPL ':'Token-2022 ',token,source:pubkey,mint:new core.PublicKey(mint),balance:BigInt(tokenAmount.amount),decimals:tokenAmount.decimals});
+        }
+      }
+      return assets.length ? {cards:await tokenCards(assets,connection,core.PublicKey)} : 'No token accounts found.';
+    }
     const programs=['TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA','TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb'];
     const groups=await Promise.all(programs.map(programId=>rpc('getTokenAccountsByOwner',[address,{programId},{...config,encoding:'jsonParsed'}])));
     const rows=groups.flatMap(group=>group.value.map(({pubkey,account})=>{
@@ -66,7 +81,8 @@ async function run(cmd,address=demo) {
     }));
     return address+'\n'+(rows.join('\n')||'No token accounts found.');
   }
-  const history=await rpc('getSignaturesForAddress',[address,{...config,limit:10}]);
+  const history=await rpc('getSignaturesForAddress',[address,{...config,limit:interactive?30:10}]);
+  if (interactive && history.length) return {address,events:history};
   return address+'\n'+(history.map(tx=>(tx.err?'failed':tx.confirmationStatus??'observed')+'  https://explorer.solana.com/tx/'+encodeURIComponent(tx.signature)+'?cluster=devnet').join('\n')||'No transactions returned.');
 }
 import {menu} from './menu.mjs';
