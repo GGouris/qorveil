@@ -34,3 +34,5 @@ output{position:static}details{margin-top:16px;max-width:390px}summary{cursor:po
 .hero .line:nth-of-type(2){flex-wrap:nowrap}
 #address{font-size:15px}
 @media(max-width:740px){.hero h1{font-size:34px}.hero .line:first-child{gap:4px}.hero small{font-size:11px;letter-spacing:0}#feeAddress{font-size:12px;max-width:28ch}#scope{padding:6px}.row b{font-size:13px}#history{max-height:none}}
+
+#resumeBar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin-top:16px;padding:14px 18px;background:#132932;border:1px solid #26545a;border-radius:16px;color:#c6eee8}

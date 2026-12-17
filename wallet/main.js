@@ -36,11 +36,22 @@ $('verifyForm').onsubmit=e=>{
  })
 }
 let last=Date.now(),timer,expired=false
-function lock(){expired=true;core.lock();payer=null;location.reload()}
+const viewKey='qv.publicView'
+let restored=false
+function rememberView(){
+  if(expired || (!payer && !restored))return
+  try{
+    sessionStorage.setItem(viewKey,JSON.stringify({address:String(vault),key:current,last}))
+  }catch{ /* Storage restrictions must not prevent locking. */ }
+}
+function forgetView(){
+  try{sessionStorage.removeItem(viewKey)}catch{}
+}
+function lock(){expired=true;forgetView();core.lock();payer=null;location.reload()}
 function guard(){if(expired||Date.now()-last>=idleMs){lock();throw Error('Locked')}}
-function touch(){if(!payer)return;if(Date.now()-last>=idleMs)return lock();last=Date.now();clearTimeout(timer);timer=setTimeout(lock,idleMs)}
+function touch(){if(!payer&&!restored)return;if(Date.now()-last>=idleMs)return lock();last=Date.now();rememberView();clearTimeout(timer);timer=setTimeout(lock,idleMs)}
 for(const event of ['pointerdown','keydown','wheel'])window.addEventListener(event,touch)
-document.addEventListener('visibilitychange',()=>{if(payer&&Date.now()-last>=idleMs)lock()})
+document.addEventListener('visibilitychange',()=>{if((payer||restored)&&Date.now()-last>=idleMs)lock()})
 
 let vault,
   payer,
@@ -131,16 +142,18 @@ async function unlock(){
  await show()
 }
 async function show() {
+  $('resumeBar').hidden=!restored
   $('messages').append($('notice'));$('gate').hidden = true;
   $('dashboard').hidden = false;
   $('lock').hidden = false;
   for (const b of document.querySelectorAll('[data-tab]'))
     b.hidden = !payer && b.dataset.tab !== 'overview';
   $('mode').textContent = payer ? 'MY VAULT' : 'DEMO VAULT · VIEW ONLY';
+  if(restored)$('mode').textContent='MY VAULT · VIEW ONLY'
   $('address').textContent = short(vault);$('address').title=String(vault);
   if (payer) $('feeAddress').textContent = String(payer.publicKey);
   for(const b of document.querySelectorAll('[data-go],#receive,#scope'))b.hidden=!payer
-  $('lock').textContent=payer?'Lock':'Exit demo'
+  $('lock').textContent=payer||restored?'Lock':'Exit demo'
   $('lock').disabled=false
   $('password').value=''
   await refresh();
@@ -370,7 +383,7 @@ $('settings').onclick=async()=>{
  $('network').textContent='Checking Devnet…';$('version').textContent='Checking releases…'
  fetch('https://api.github.com/repos/GGouris/qorveil/releases/latest',{signal:AbortSignal.timeout(8000)}).then(r=>r.json()).then(r=>{
  if(!r.tag_name)throw Error()
- $('version').textContent=r.tag_name==='v0.3.0-dev.1'?'Up to date':'Latest release '+r.tag_name+' · Check downloads'
+ $('version').textContent=r.tag_name==='v0.3.0-dev.2'?'Up to date':'Latest release '+r.tag_name+' · Check downloads'
  }).catch(()=>$('version').textContent='Update check unavailable')
  try{
  const program=new PublicKey('6xefukNPU1fXJyeei6FdSaJymmkr7V3vBRNg1BYb3k8Z')
@@ -394,3 +407,50 @@ $('apply').onclick=async()=>{
  finally{$('apply').disabled=false}
 }
 for(const [id,hint] of Object.entries({lock:'End this session and switch wallets',settings:'Network, RPC settings and updates',inspect:'View ownership, rent and Explorer',watch:'View a public vault without a password',fund:'Check amount and fee before signing',refresh:'Reload balances and recent transactions',cancel:'Close a pending withdrawal session',receive:'Show vault address and QR code',feeQR:'Show the address for network fees'}))$(id).title=hint
+
+// A full reload discards the signer. Only public data can be restored.
+$('resumeUnlock').onclick=()=>{
+  if(!restored || busy)return
+  guard()
+  forgetView()
+  clearTimeout(timer)
+  restored=false
+  core.lock()
+  $('assets').replaceChildren()
+  $('history').replaceChildren()
+  $('total').textContent='— SOL'
+  $('address').textContent=''
+  $('address').title=''
+  assets=[]
+  vault=undefined
+  active=false
+  $('dashboard').hidden=true
+  $('gate').hidden=false
+  $('lock').hidden=true
+  $('gate').before($('notice'))
+  $('saved').value=current
+  choose()
+  status('')
+  $('password').focus()
+}
+function resumeView(){
+  try{
+    const data=JSON.parse(sessionStorage.getItem(viewKey))
+    forgetView()
+    if(!data || performance.getEntriesByType('navigation')[0]?.type!=='reload')return
+    const elapsed=Date.now()-data.last
+    if(!Number.isSafeInteger(data.last)||elapsed<0||elapsed>=idleMs)return
+    if(!saved.includes(data.key)||!localStorage.getItem(data.key))return
+    const key=new PublicKey(data.address)
+    if(data.key!==storage && data.key!=='qv.wallet:'+key)return
+    core.watch(String(key))
+    vault=core.vault
+    current=data.key
+    restored=true
+    last=data.last
+    timer=setTimeout(lock,idleMs-elapsed)
+    rememberView()
+    run(show)
+  }catch{forgetView()}
+}
+resumeView()

@@ -309,3 +309,7 @@ Run `node cli/qorveil.mjs web` and open the loopback URL printed in the terminal
 - **Lock** ends the session and returns to the wallet picker. The wallet also locks after five minutes of inactivity by default.
 
 This Devnet release is unaudited. Use only test funds.
+
+### Browser reload · v0.3.0-dev.2
+
+Reloading the current tab before the idle deadline restores a read-only overview. The tab remembers only the public vault address, wallet selector and last activity timestamp. Use Unlock for signing. Lock clears this view. To test, run the web server on port 4335 and run `node wallet/reload-check.cjs` with Playwright Core installed and CHROME_PATH pointing to Chrome.
