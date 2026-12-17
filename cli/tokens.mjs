@@ -31,7 +31,7 @@ export function describe(asset, meta) {
     label:amount+'  '+standard+'  '+short(mint)+(name||symbol?'  '+title:''),
     details:['Name     '+(name||'Unavailable'), 'Symbol   '+(symbol||'Unavailable'),
       'Balance  '+amount, 'Standard '+standard, 'Decimals '+asset.decimals,
-      '', 'Mint', mint,'Token account',source,'','Solana Explorer',
+      '', 'Mint', mint,'Token account',source,'Unverified token. Check the full mint before sending.','','Solana Explorer',
       'https://explorer.solana.com/address/'+mint+'?cluster=devnet']
   };
 }
@@ -52,7 +52,14 @@ export async function tokenCards(assets,rpc,PublicKey) {
       const embedded=Array.isArray(extensions) && extensions.find(x=>x?.extension==='tokenMetadata')?.state;
       const meta=embedded && embedded.mint===String(asset.mint) && String(account.owner)===String(asset.token)
         ? embedded : metadata(result?.value?.[2*i+1],asset.mint);
-      cards.push(describe(asset,meta));
+      const card = describe(asset,meta);
+      const info = account?.data?.parsed?.info;
+      const flags = [];
+      if (info?.mintAuthority) flags.push('Mint authority enabled');
+      if (info?.freezeAuthority) flags.push('Freeze authority enabled');
+      if (!info) flags.push('Authority data unavailable');
+      if (flags.length) card.details[10] += ' ' + flags.join('. ') + '.';
+      cards.push(card);
     });
   }
   return cards;

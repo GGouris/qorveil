@@ -5,7 +5,7 @@ import core from './core.cjs';
 import {fundVault} from './fund.mjs';
 import {tokenCards,describe,metadata} from './tokens.mjs';
 
-test('Fee -> Vault uses only the active vault and requires approval',async()=>{
+test('Fee -> Vault uses only the active vault and requires approval',async t=>{
   let sent=0, amount='1', approved=false, fee=5000;
   const wallet=core.createCore({rpc:{},status:()=>{},localStorage:{getItem:()=>null}});
   await wallet.open(randomUUID());
@@ -48,6 +48,17 @@ test('Fee -> Vault uses only the active vault and requires approval',async()=>{
   fee=5000;
   await assert.rejects(fundVault(session,{...rpc,getGenesisHash:async()=>'other'},ui),/Devnet/);
   assert.equal(sent,0);
+  let invalid=true
+  t.mock.method(globalThis,'fetch',async(url,opts)=>{
+    const body=JSON.parse(opts.body)
+    assert.equal(body.method,'simulateTransaction')
+    const unsigned=core.Transaction.from(Buffer.from(body.params[0],'base64'))
+    assert.equal(unsigned.signature,null)
+    return Response.json({id:1,result:{value:{err:invalid?'InsufficientFunds':null}}})
+  })
+  await assert.rejects(run(),/Simulation failed/)
+  assert.equal(sent,0)
+  invalid=false
   assert.equal(await run(),'ok');
   assert.equal(sent,1);
   wallet.lock();

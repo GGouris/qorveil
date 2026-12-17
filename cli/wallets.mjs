@@ -1,3 +1,4 @@
+import {minutes, intervals} from '../wallet/security.mjs';
 import { rpcFetch } from './rpc.mjs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -82,7 +83,9 @@ export async function wallets(version) {
     selected = 0;
     ui.setStatus('Local wallets · Devnet only');
   }
-  const ui = terminal(version, lock);
+  const timeoutPath = join(root,'idle.txt');
+  let idle = minutes(existsSync(timeoutPath) ? readFileSync(timeoutPath,'utf8') : 5);
+  const ui = terminal(version, lock, idle * 60000);
   async function open(kind) {
     const saved = readdirSync(root).filter((n) => /^[1-9A-HJ-NP-Za-km-z]{32,44}\.json$/.test(n));
     let path;
@@ -143,7 +146,7 @@ export async function wallets(version) {
           String(wallet.vault).slice(0, 8) +
           '…' +
           String(wallet.vault).slice(-6) +
-          '   /   Auto-lock 5 min',
+          '   /   Auto-lock '+idle+' min',
       );
     } catch (error) {
       session.lock();
@@ -177,6 +180,28 @@ export async function wallets(version) {
       fee = String(session.payer.publicKey);
 
     ui.view(action, ['Loading…']);
+    if (action === 'Security Center') {
+      const option = await ui.choose('Security Center · '+idle+' min', ['Verify backup','Auto-lock','Transfer checks']);
+      if (option === 1) {
+        const next = intervals[await ui.choose('Auto-lock', intervals.map(n=>n+' min'), intervals.indexOf(idle))];
+        save(timeoutPath, String(next), true);
+        idle = next;
+        ui.setTimeoutMs(idle * 60000);
+        ui.setStatus('Unlocked · '+address.slice(0,8)+'…'+address.slice(-6)+' / Auto-lock '+idle+' min');
+        return ui.page('Auto-lock',['Locks after '+idle+' minutes of inactivity.']);
+      }
+      if (option === 2) return ui.page('Transfer checks',[
+        'Each step is simulated before signing.',
+        'New withdrawals check the recipient and token authorities.',
+        'Always verify the full address. Simulation cannot guarantee settlement.'
+      ]);
+      const path = resolve((await ui.read('Encrypted backup file')).trim().replace(/^"|"$/g,''));
+      const stat = statSync(path);
+      if (!stat.isFile() || stat.size > 65536) throw Error('Invalid backup file');
+      const record = readFileSync(path,'utf8');
+      await session.verifyBackup(record, await ui.read('Backup password',true));
+      return ui.page('Verified backup',['Vault and fee account match.', address, fee]);
+    }
     if (action === 'Fund vault') {
       const sig = await fundVault(session, rpc, ui);
       if (sig) await ui.page('Vault funded on Devnet', [link(sig), 'Open Overview to refresh balances.']);
@@ -339,6 +364,7 @@ export async function wallets(version) {
             'History',
             'Faucet',
             'Activate vault',
+            'Security Center',
             'Export backup',
             'Close pending session',
             'Lock / switch wallet',

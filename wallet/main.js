@@ -1,3 +1,4 @@
+import {simulate,minutes,intervals} from './security.mjs'
 import { formatAmount as fmt } from './amounts.mjs';
 import { createCore, storage, Connection } from './core.mjs';
 import { SystemProgram, Transaction } from '@solana/web3.js';
@@ -12,12 +13,34 @@ import {rpcFetch} from './retry.mjs'
 const connect=url=>new Connection(url,{commitment:'confirmed',fetch:rpcFetch,disableRetryOnRateLimit:true})
 const custom=sessionStorage.getItem('qv.rpc')
 const rpc=connect(custom||location.origin+'/rpc')
+let idleMs=minutes(localStorage.getItem('qv.idle'))*60000
+for(const n of intervals)$('idle').add(new Option(n+' min',String(n)))
+$('idle').value=String(idleMs/60000)
+$('idle').onchange=()=>{
+ const n=minutes($('idle').value)
+ localStorage.setItem('qv.idle',String(n))
+ idleMs=n*60000
+ touch()
+}
+$('verifyForm').oninput=()=>{$('result').textContent=''}
+$('verifyForm').onsubmit=e=>{
+ e.preventDefault()
+ run(async()=>{
+   const file=$('verifyFile').files[0]
+   try{
+     if(!file||file.size>65536)throw Error('Invalid backup file')
+     await core.verifyBackup(await file.text(),$('verifyPass').value)
+     $('result').textContent='Verified · Vault and fee account match.'
+   }catch(error){$('result').textContent=error.message}
+   finally{$('verifyPass').value=''}
+ })
+}
 let last=Date.now(),timer,expired=false
 function lock(){expired=true;core.lock();payer=null;location.reload()}
-function guard(){if(expired||Date.now()-last>=300000){lock();throw Error('Locked')}}
-function touch(){if(!payer)return;if(Date.now()-last>=300000)return lock();last=Date.now();clearTimeout(timer);timer=setTimeout(lock,300000)}
+function guard(){if(expired||Date.now()-last>=idleMs){lock();throw Error('Locked')}}
+function touch(){if(!payer)return;if(Date.now()-last>=idleMs)return lock();last=Date.now();clearTimeout(timer);timer=setTimeout(lock,idleMs)}
 for(const event of ['pointerdown','keydown','wheel'])window.addEventListener(event,touch)
-document.addEventListener('visibilitychange',()=>{if(payer&&Date.now()-last>=300000)lock()})
+document.addEventListener('visibilitychange',()=>{if(payer&&Date.now()-last>=idleMs)lock()})
 
 let vault,
   payer,
@@ -191,7 +214,11 @@ for (const id of ['phantom', 'solflare'])
       }),
     );
     if (!confirm('Send 0.01 Devnet SOL to the fee address?')) return status('Cancelled');
+    guard()
+    const expected=tx.serializeMessage()
+    await simulate(rpc,tx.serialize({requireAllSignatures:false,verifySignatures:false}).toString('base64'))
     guard();const signed = await provider.signTransaction(tx);
+    requireThat(expected.equals(signed.serializeMessage()),'External wallet changed the transaction')
     guard();await confirmTx(await rpc.sendRawTransaction(signed.serialize()));
     await refresh();
   });
@@ -293,7 +320,7 @@ function renderAssets(cards){
  const name=cards[i-1]?.details[0].slice(9).trim(),ticker=cards[i-1]?.details[1].slice(9).trim()
  const label=[name,ticker].filter(x=>x&&x!=='Unavailable').join(' · ')||a.label.split(' ')[0]
  return row(i?label:'Solana',i?a.label.split(' ')[0]+' · '+short(a.mint):'Native · SOL',compact(a.balance,a.decimals),()=>
- details(label,cards[i-1]?.details.slice(0,10)||[a.label,'Decimals '+a.decimals,String(a.source||vault)],'address/'+(a.mint||vault)))
+ details(label,cards[i-1]?.details.slice(0,11)||[a.label,'Decimals '+a.decimals,String(a.source||vault)],'address/'+(a.mint||vault)))
  }))
 }
 bind('inspect',async()=>{
@@ -343,7 +370,7 @@ $('settings').onclick=async()=>{
  $('network').textContent='Checking Devnet…';$('version').textContent='Checking releases…'
  fetch('https://api.github.com/repos/GGouris/qorveil/releases/latest',{signal:AbortSignal.timeout(8000)}).then(r=>r.json()).then(r=>{
  if(!r.tag_name)throw Error()
- $('version').textContent=r.tag_name==='v0.2.1'?'Up to date':'Latest release '+r.tag_name+' · Check downloads'
+ $('version').textContent=r.tag_name==='v0.3.0-dev.1'?'Up to date':'Latest release '+r.tag_name+' · Check downloads'
  }).catch(()=>$('version').textContent='Update check unavailable')
  try{
  const program=new PublicKey('6xefukNPU1fXJyeei6FdSaJymmkr7V3vBRNg1BYb3k8Z')

@@ -177,6 +177,7 @@ export function terminal(version, onIdle, timeout = 300000) {
     guard,
     view,
     touch,
+    setTimeoutMs(ms) { timeout = ms; touch(); },
     setStatus: (text) => {
       status = clean(text);
     },

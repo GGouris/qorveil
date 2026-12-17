@@ -98,7 +98,13 @@ Creating a missing recipient token account can require an additional transaction
 
 ## Try the wallet
 
-### Qorveil Devnet v0.2.1
+### Security preview · v0.3.0-dev.1
+
+Open **Security Center** in My wallets or **Security** in the browser. Verify a backup locally by decrypting it and comparing both addresses without importing. Choose a 1, 3, 5, 10 or 15 minute idle lock per interface.
+
+New withdrawals check the recipient and warn about mint and freeze authorities. These checks cannot establish identity or token legitimacy. Unsupported program accounts and unknown off-curve addresses are rejected. Each transfer stage is simulated with unsigned bytes before signing. A failed simulation stops that stage. Previous stages may already be confirmed. Check history before resuming. Only use trusted Devnet RPCs. This build is experimental and unaudited.
+
+### Published baseline · Qorveil Devnet v0.2.1
 
 **New in 0.2.1** — Fund your active vault from the fee account, inspect token details and browse 30 recent transactions per account in the terminal or browser. The web wallet adds a responsive layout, a local wallet picker, QR codes and a five-minute idle lock. CLI menus now explain the selected action.
 
@@ -125,7 +131,7 @@ Use **↑ / ↓** to select a mode, **→** to open it and **←** to go back. T
 3. Choose **Faucet > Fee account** and paste the displayed address into [Solana Faucet](https://faucet.solana.com). Custom RPCs can request 1 test SOL directly. If a request times out, check Overview before requesting again. Wait for the balance to appear in **Overview**, then select **Activate vault**.
 4. Open **Receive → Vault** for the deposit address and QR code. **Send** supports SOL, SPL and plain Token-2022 mints. Review the asset, amount and recipient before confirming. Check **History** for the vault or fee account. If interrupted, resume the withdrawal on the same device.
 
-The CLI locks after five minutes of inactivity. Encrypted wallets, pending withdrawals and RPC preferences live in the user home directory under .qorveil/devnet. Browser storage is separate. Encrypted backups work across both interfaces. Pending requests stay local. RPC settings apply to My wallets only. Use a trusted public HTTPS Devnet endpoint without credentials. The URL is saved as plain text.
+The CLI locks after five minutes of inactivity by default. Encrypted wallets, pending withdrawals and RPC preferences live in the user home directory under .qorveil/devnet. Browser storage is separate. Encrypted backups work across both interfaces. Pending requests stay local. RPC settings apply to My wallets only. Use a trusted public HTTPS Devnet endpoint without credentials. The URL is saved as plain text.
 
 ### Build from source
 
@@ -300,6 +306,6 @@ Run `node cli/qorveil.mjs web` and open the loopback URL printed in the terminal
 - **Devnet** opens network status, custom HTTPS RPC settings and release links. Browser RPC providers must allow cross-origin requests. Use the CLI for automatic package installation.
 - **Fee account** receives test SOL and pays fees. Activate the vault before funding it. **Fund vault** shows the fee and remaining balance before confirmation.
 - **Overview** shows asset details and the latest 30 operations per account. **Security** exports backups. Verify your backup before funding.
-- **Lock** ends the session and returns to the wallet picker. The wallet also locks after five minutes of inactivity.
+- **Lock** ends the session and returns to the wallet picker. The wallet also locks after five minutes of inactivity by default.
 
 This Devnet release is unaudited. Use only test funds.

@@ -1,3 +1,4 @@
+import {simulate} from './security.mjs';
 
 import { parseAmount, formatAmount } from '../wallet/amounts.mjs';
 const sol = n => formatAmount(n, 9) + ' SOL';
@@ -30,6 +31,9 @@ export async function fundVault(session, rpc, ui, core) {
     'Fee account after transfer  '+sol(remaining), 'Keep SOL here for future withdrawals.'
   ].join('\n'))) return;
   if (await rpc.getGenesisHash() !== core.genesis) throw Error('Expected Solana Devnet');
+  ui.guard();
+  ui.view('Fund vault',['Simulating on Devnet…']);
+  await simulate(rpc, tx.serialize({requireAllSignatures:false,verifySignatures:false}).toString('base64'));
   ui.guard();
   tx.sign(session.payer);
   ui.view('Fund vault',['Submitting on Devnet…']);

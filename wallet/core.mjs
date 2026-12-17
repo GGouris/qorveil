@@ -1,3 +1,4 @@
+import { simulate, checkRecipient, mintWarnings } from './security.mjs';
 import { formatAmount as fmt, parseAmount } from './amounts.mjs';
 import { frame, vaultSeed, domainPrefix, solDomain, tokenDomain } from '../work/wire.mjs';
 import './poly.js';
@@ -180,10 +181,14 @@ export function createCore({ rpc, localStorage, confirm, status, guard = () => {
     );
     message = kit.setTransactionMessageComputeUnitLimit(500000, message);
     message = kit.setTransactionMessageLoadedAccountsDataSizeLimit(1048576, message);
+    const unsigned = kit.compileTransaction(message);
+    status('Simulating this step on Devnet…');
+    await simulate(rpc, kit.getBase64EncodedWireTransaction(unsigned));
+    guard();
     const keys = await Promise.all(
       [payer, ...extra].map((k) => kit.createKeyPairFromBytes(k.secretKey)),
     );
-    const signed = await kit.signTransaction(keys, kit.compileTransaction(message));
+    const signed = await kit.signTransaction(keys, unsigned);
     guard();
     const sig = await rpc.sendRawTransaction(
       Buffer.from(kit.getBase64EncodedWireTransaction(signed), 'base64'),
@@ -225,8 +230,13 @@ export function createCore({ rpc, localStorage, confirm, status, guard = () => {
     return submit(instructions);
   }
   async function prepare({ asset: a, to, value }) {
-    const recipient = new PublicKey(to.trim());
-    requireThat(!recipient.equals(vault), 'Choose a different recipient');
+    const text = to.trim();
+    requireThat(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(text), 'Invalid Solana address');
+    const recipient = new PublicKey(text);
+    const warnings = [checkRecipient(recipient, await rpc.getAccountInfo(recipient), {
+      vault, program, system: SystemProgram.programId, onCurve: PublicKey.isOnCurve(recipient.toBytes()),
+      tokens: [TOKEN_PROGRAM_ID, TOKEN_2022_PROGRAM_ID],
+    })];
     const amount = parseAmount(value, a.decimals, a.balance);
     let target = recipient.toBuffer(),
       destination = recipient,
@@ -237,6 +247,7 @@ export function createCore({ rpc, localStorage, confirm, status, guard = () => {
         mint?.owner.equals(a.token) && mint.data.length === 82,
         'Extended mints are unsupported',
       );
+      warnings.push(...mintWarnings(mint));
       destination = getAssociatedTokenAddressSync(a.mint, recipient, true, a.token);
       extra = [a.source, a.mint, a.token].map(String);
       target = await hash(
@@ -253,7 +264,7 @@ export function createCore({ rpc, localStorage, confirm, status, guard = () => {
     const summary = fmt(amount, a.decimals) + ' ' + a.label + ' → ' + recipient;
     if (
       !(await confirm(
-        'Authorize ' +
+        warnings.join('\n') + '\n\nAuthorize ' +
           summary +
           ' on Devnet? The fee account pays network fees, temporary rent and any new recipient token account.',
       ))
@@ -396,6 +407,17 @@ export function createCore({ rpc, localStorage, confirm, status, guard = () => {
   }
   return {
     open,
+    async verifyBackup(record, password) {
+      if (!payer || !record?.trim() || record.length > 65536) throw Error('Invalid backup');
+      const probe = createCore({rpc, localStorage, status:()=>{}, guard});
+      try {
+        await probe.open(password, record.trim());
+        guard();
+        requireThat(probe.vault.equals(vault) && probe.payer.publicKey.equals(payer.publicKey),
+          'Backup belongs to a different wallet');
+        return true;
+      } finally { probe.lock(); }
+    },
     refresh,
     activate,
     send,

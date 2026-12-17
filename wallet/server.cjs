@@ -11,7 +11,7 @@ const allowed = new Set([
   'getSignaturesForAddress',
   'getLatestBlockhash',
   'getSlot','getEpochInfo','getTransaction','getFeeForMessage','getMultipleAccounts',
-  'sendTransaction',
+  'simulateTransaction', 'sendTransaction',
   'getSignatureStatuses',
 ]);
 http
