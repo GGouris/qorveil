@@ -1,3 +1,4 @@
+import {people,icons,maxAmount} from './people.mjs'
 import {simulate,minutes,intervals} from './security.mjs'
 import { formatAmount as fmt } from './amounts.mjs';
 import { createCore, storage, Connection } from './core.mjs';
@@ -30,6 +31,17 @@ $('verifyForm').onsubmit=e=>{
    try{
      if(!file||file.size>65536)throw Error('Invalid backup file')
      await core.verifyBackup(await file.text(),$('verifyPass').value)
+     guard()
+     if(e.submitter===$('removeWallet')){
+       if(core.hasPending())throw Error('Resolve the pending transfer first')
+       if(review('Delete the encrypted wallet from this browser? Keep your verified backup.\n'+vault)){
+         localStorage.removeItem(current)
+         if(localStorage.getItem('qv.lastWallet')===current)localStorage.removeItem('qv.lastWallet')
+         lock()
+         book.forget(current)
+       }
+       return
+     }
      $('result').textContent='Verified · Vault and fee account match.'
    }catch(error){$('result').textContent=error.message}
    finally{$('verifyPass').value=''}
@@ -102,10 +114,71 @@ function backup() {
   setTimeout(() => URL.revokeObjectURL(link.href), 30000);
 }
 
+const book=people(()=>localStorage.getItem('qv.people'),raw=>localStorage.setItem('qv.people',raw),PublicKey)
+const maskRent=(v,d)=>mask(fmt(v,d))
+const mask=value=>book.hidden?'••••':value
+const savedKeys=()=>Object.keys(localStorage).filter(k=>k===storage||k.startsWith('qv.wallet:'))
+function walletTitle(k){
+ const {icon,name}=book.profile(k)
+ return icon+' '+(name?name+' · ':'')+(k===storage?'Original wallet':short(k.slice(10)))
+}
+function renderPeople(){
+ $('profile').hidden=!payer
+ if(!payer)return
+ const p=book.profile(current)
+ $('profile').textContent=walletTitle(current)
+ $('nickname').value=p.name
+ $('icon').replaceChildren(...icons.map(x=>new Option(x,x,false,x===p.icon)))
+ $('switcher').replaceChildren(...savedKeys().map(k=>new Option(walletTitle(k),k,false,k===current)),new Option('Create new wallet',''))
+ const contacts=book.list()
+ $('contactPicker').hidden=!contacts.length
+ $('recipientList').replaceChildren(new Option('Enter address manually',''))
+ $('contacts').replaceChildren()
+ for(const c of contacts){
+   const title=(c.star?'★ ':'')+c.name
+   $('recipientList').add(new Option(title+' · '+short(c.address),c.address))
+   const item=el('article',''), actions=el('div','')
+   actions.className='tools'
+   const favorite=el('button',c.star?'Unfavorite':'☆ Favorite'), remove=el('button','Remove')
+   favorite.onclick=()=>run(()=>{book.favorite(c.address);renderPeople()})
+   remove.onclick=()=>run(()=>{if(review('Remove '+c.name+'?\n'+c.address)){book.remove(c.address);renderPeople()}})
+   actions.append(favorite,remove)
+   item.append(el('strong',title),el('code',c.address),actions)
+   $('contacts').append(item)
+ }
+}
+$('profile').onclick=()=>document.querySelector('[data-tab=manage]').click()
+$('profileForm').onsubmit=e=>{
+ e.preventDefault()
+ run(()=>{guard();book.rename(current,$('nickname').value,$('icon').value);renderPeople();status('Profile saved')})
+}
+$('contactForm').onsubmit=e=>{
+ e.preventDefault()
+ run(()=>{guard();book.add($('contactName').value,$('contactAddress').value);$('contactForm').reset();renderPeople();status('Contact saved')})
+}
+$('recipientList').onchange=()=>{$('to').value=$('recipientList').value}
+$('to').oninput=()=>{$('recipientList').value=''}
+$('switcher').onchange=()=>{sessionStorage.setItem('qv.switch',$('switcher').value);lock()}
+$('asset').onchange=()=>{$('amount').value=''}
+bind('max',()=>{$('amount').value=maxAmount(assets[Number($('asset').value)])})
+let cardsCache=[],feeText=''
+function balances(){
+ $('privacy').textContent=book.hidden?'Show balances':'Hide balances'
+ if(!assets.length)return
+ $('total').textContent=mask(compact(assets[0].balance,9))+' SOL'
+ $('feeBalance').textContent=mask(feeText)
+ for(const [i,a] of assets.entries())$('asset').options[i].text=a.label+' · '+mask(fmt(a.balance,a.decimals))
+ renderAssets(cardsCache)
+}
+bind('privacy',()=>{book.toggle();$('amount').value='';balances()})
+
 let current=storage,imported
-const saved=Object.keys(localStorage).filter(k=>k===storage||k.startsWith('qv.wallet:'))
-saved.forEach(k=>$('saved').add(new Option(k===storage?'Original wallet':short(k.slice(10)),k)))
+const saved=savedKeys()
+saved.forEach(k=>$('saved').add(new Option(walletTitle(k),k)))
 $('saved').add(new Option('Create new wallet',''))
+const targetWallet=sessionStorage.getItem('qv.switch')??localStorage.getItem('qv.lastWallet')
+sessionStorage.removeItem('qv.switch')
+if(targetWallet===''||saved.includes(targetWallet))$('saved').value=targetWallet
 $('pick').hidden=$('create').hidden=!saved.length
 function choose(){
  imported=undefined;$('file').textContent='';$('restore').value=''
@@ -127,6 +200,7 @@ $('restore').onchange=()=>{
  $('open').textContent='Restore & unlock'
 }
 choose()
+$('open').disabled=false
 async function unlock(){
  const fresh=!current&&!imported
  if(imported?.size>65536)throw Error('Backup too large')
@@ -136,12 +210,13 @@ async function unlock(){
  vault=core.vault
  const key=fresh||imported?'qv.wallet:'+vault:current
  if(localStorage.getItem(key)&&localStorage.getItem(key)!==record){core.lock();throw Error('This wallet is already saved. Select it to unlock.')}
- localStorage.setItem(key,record);current=key
+ localStorage.setItem(key,record);current=key;localStorage.setItem('qv.lastWallet',key)
  payer=core.payer;last=Date.now();touch();$('password').value=''
  if(fresh){backup();$("backupNote").hidden=false}
  await show()
 }
 async function show() {
+  renderPeople();balances()
   $('resumeBar').hidden=!restored
   $('messages').append($('notice'));$('gate').hidden = true;
   $('dashboard').hidden = false;
@@ -171,21 +246,23 @@ async function refresh() {
     if(await rpc.getGenesisHash()!==genesis)throw Error('Wrong network')
     const native=await rpc.getAccountInfo(vault)
     if(native&&String(native.owner)!=='6xefukNPU1fXJyeei6FdSaJymmkr7V3vBRNg1BYb3k8Z'&&String(native.owner)!==String(SystemProgram.programId)){
-      details('Public account',[String(vault),'Owner '+native.owner,'Data '+native.data.length+' bytes','Including rent '+fmt(native.lamports,9)+' SOL'],'address/'+vault)
+      details('Public account',[String(vault),'Owner '+native.owner,'Data '+native.data.length+' bytes','Including rent '+maskRent(native.lamports,9)+' SOL'],'address/'+vault)
       await historyList()
       return
     }
   }
-  assets = await core.refresh();
+  const nextAssets = await core.refresh();
+  const nextFee = payer ? compact(await rpc.getBalance(payer.publicKey),9)+' Devnet SOL' : '';
+  assets=nextAssets;
   active = core.active;
   if(payer){
     $('mode').textContent=active?'MY VAULT · ACTIVE':'MY VAULT · SETUP'
     document.querySelector('[data-go=payment]').hidden=!active
     document.querySelector('[data-go=fees]').textContent=active?'＋ Fund vault':'Set up vault'
   }
-  $('total').textContent = compact(assets[0].balance, 9) + ' SOL';
+  cardsCache=[]
   if (payer) {
-    $('feeBalance').textContent = compact(await rpc.getBalance(payer.publicKey), 9) + ' Devnet SOL';
+    feeText = nextFee;
     $('activation').hidden = $('initialize').hidden = active;
     $('send').hidden = !active;
     $('send').textContent = pending() ? 'Resume withdrawal' : 'Review withdrawal';
@@ -202,7 +279,7 @@ async function refresh() {
     option.dataset.key=String(a.source||'SOL');$('asset').add(option)
     if(previousAsset===option.dataset.key)option.selected=true
   })
-  renderAssets([])
+  balances()
   await Promise.all([historyList().catch(e=>$('history').textContent=e.message),tokenCards(assets,rpc,PublicKey).then(renderAssets).catch(()=>{})])
   status(active || !payer ? '' : 'Fund the fee address, then activate your vault before depositing assets.');
 }
@@ -249,7 +326,7 @@ bind('send', async () => {
     $('cancel').hidden = !pending();$('fields').hidden=!active||!!pending();
   }
   if (!signature) return;
-  $('amount').value='';$('to').value='';await refresh().catch(() => {});
+  $('amount').value='';$('to').value='';$('recipientList').value='';await refresh().catch(() => {});
   status('Withdrawal confirmed');
   link(document.querySelector('output'), 'View transaction', 'tx/' + signature);
 });
@@ -264,7 +341,7 @@ $('auth').onsubmit = (e) => {
 const tabs = document.querySelectorAll('[data-tab]');
 for (const b of tabs)
   b.onclick = () => {
-    $('help').textContent=({overview:'',payment:'Send assets from the active vault to a Devnet address.',fees:'Receive test SOL here first, then activate or fund your vault.',security:'Export your wallet before clearing browser data.'})[b.dataset.tab]
+    $('help').textContent=({overview:'',manage:'Personalize this wallet and manage local contacts.',payment:'Send assets from the active vault to a Devnet address.',fees:'Receive test SOL here first, then activate or fund your vault.',security:'Export your wallet before clearing browser data.'})[b.dataset.tab]
     for (const t of tabs) {
       $(t.dataset.tab).hidden = t !== b;
       t.setAttribute('aria-pressed', String(t === b));
@@ -329,16 +406,17 @@ function row(title,note,value,click){
  s.append(el('small',note));b.className='row';b.append(s,el('b',value));b.onclick=click;return b
 }
 function renderAssets(cards){
+ cardsCache=cards
  $('assets').replaceChildren(...assets.map((a,i)=>{
  const name=cards[i-1]?.details[0].slice(9).trim(),ticker=cards[i-1]?.details[1].slice(9).trim()
  const label=[name,ticker].filter(x=>x&&x!=='Unavailable').join(' · ')||a.label.split(' ')[0]
- return row(i?label:'Solana',i?a.label.split(' ')[0]+' · '+short(a.mint):'Native · SOL',compact(a.balance,a.decimals),()=>
- details(label,cards[i-1]?.details.slice(0,11)||[a.label,'Decimals '+a.decimals,String(a.source||vault)],'address/'+(a.mint||vault)))
+ return row(i?label:'Solana',i?a.label.split(' ')[0]+' · '+short(a.mint):'Native · SOL',mask(compact(a.balance,a.decimals)),()=>
+ details(label,cards[i-1]?.details.slice(0,11).filter(line=>!book.hidden||!line.startsWith('Balance'))||[a.label,'Decimals '+a.decimals,String(a.source||vault)],'address/'+(a.mint||vault)))
  }))
 }
 bind('inspect',async()=>{
  const a=await rpc.getAccountInfo(vault)
- details('Vault account',[String(vault),...(a?['Owner '+a.owner,'Data '+a.data.length+' bytes','Executable '+a.executable,'Including rent '+fmt(a.lamports,9)+' SOL']:['Not activated'])],'address/'+vault)
+ details('Vault account',[String(vault),...(a?['Owner '+a.owner,'Data '+a.data.length+' bytes','Executable '+a.executable,'Including rent '+maskRent(a.lamports,9)+' SOL']:['Not activated'])],'address/'+vault)
 })
 async function historyList(){
  const parent=$('history'),key=$('scope').selectedIndex?payer.publicKey:vault
@@ -383,7 +461,7 @@ $('settings').onclick=async()=>{
  $('network').textContent='Checking Devnet…';$('version').textContent='Checking releases…'
  fetch('https://api.github.com/repos/GGouris/qorveil/releases/latest',{signal:AbortSignal.timeout(8000)}).then(r=>r.json()).then(r=>{
  if(!r.tag_name)throw Error()
- $('version').textContent=r.tag_name==='v0.3.0-dev.2'?'Up to date':'Latest release '+r.tag_name+' · Check downloads'
+ $('version').textContent=r.tag_name==='v0.3.0-dev.3'?'Up to date':'Latest release '+r.tag_name+' · Check downloads'
  }).catch(()=>$('version').textContent='Update check unavailable')
  try{
  const program=new PublicKey('6xefukNPU1fXJyeei6FdSaJymmkr7V3vBRNg1BYb3k8Z')

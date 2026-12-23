@@ -1,3 +1,4 @@
+import {people,icons,maxAmount} from '../wallet/people.mjs';
 import {minutes, intervals} from '../wallet/security.mjs';
 import { rpcFetch } from './rpc.mjs';
 import { homedir } from 'node:os';
@@ -72,6 +73,14 @@ export async function wallets(version) {
   // Let Node flush dependency warnings before switching to the alternate screen.
   await new Promise(resolve => setImmediate(resolve));
   mkdirSync(root, { recursive: true, mode: 0o700 });
+  const prefs = join(root,'preferences.json');
+  const book = people(()=>existsSync(prefs)?readFileSync(prefs,'utf8'):null,
+    raw=>save(prefs,raw,true),core.PublicKey);
+  const contactLabel=c=>(c.star?'★ ':'')+c.name+' · '+c.address;
+  function title(key) {
+    const p=book.profile(key);
+    return p.icon+' '+(p.name?p.name+' · ':'')+key;
+  }
   let wallet,
     file,
     rpc,
@@ -96,7 +105,7 @@ export async function wallets(version) {
         saved[
           await ui.choose(
             'Select vault',
-            saved.map((n) => n.slice(0, -5)),
+            saved.map((n) => title(n.slice(0, -5))),
           )
         ],
       );
@@ -179,6 +188,48 @@ export async function wallets(version) {
     const address = String(session.vault),
       fee = String(session.payer.publicKey);
 
+    if (action === 'Wallet settings') {
+      const option=await ui.choose('Wallet settings',[
+        'Name and avatar',book.hidden?'Show balances':'Hide balances','Remove local wallet'
+      ]);
+      if (option===0) {
+        const name=await ui.read('Wallet name');
+        const icon=icons[await ui.choose('Avatar',icons)];
+        book.rename(address,name,icon);
+        return;
+      }
+      if (option===1) return book.toggle();
+      if (session.hasPending()) throw Error('Resolve the pending transfer first');
+      const copy=resolve((await ui.read('Separate backup file')).trim().replace(/^"|"$/g,''));
+      const stat=statSync(copy);
+      if (!stat.isFile() || stat.size>65536 || stat.ino===statSync(file).ino)
+        throw Error('Choose a separate backup');
+      await session.verifyBackup(readFileSync(copy,'utf8'),await ui.read('Backup password',true));
+      ui.guard();
+      if (await ui.confirm('Remove this local wallet? Keep your backup.\n'+address)) {
+        ui.guard();
+        if(session.hasPending())throw Error('Pending transfer');
+        unlinkSync(file);
+        lock();
+        book.forget(address);
+      }
+      return;
+    }
+    if (action === 'Address book') {
+      const list=book.list();
+      const i=await ui.choose('Address book',['Add contact',...list.map(contactLabel)]);
+      if (!i) {
+        const name=await ui.read('Contact name');
+        const key=await ui.read('Devnet recipient address');
+        return book.add(name,key);
+      }
+      const c=list[i-1];
+      const choice=await ui.choose(c.name,['View address',c.star?'Unfavorite':'Favorite','Remove contact']);
+      if (!choice) return ui.page(c.name,[c.address]);
+      if (choice===1) return book.favorite(c.address);
+      if (await ui.confirm('Remove '+c.name+'?\n'+c.address))book.remove(c.address);
+      return;
+    }
     ui.view(action, ['Loading…']);
     if (action === 'Security Center') {
       const option = await ui.choose('Security Center · '+idle+' min', ['Verify backup','Auto-lock','Transfer checks']);
@@ -303,6 +354,7 @@ export async function wallets(version) {
     ui.guard();
     if (action === 'Tokens') {
       const cards=await tokenCards(assets,rpc,core.PublicKey);
+      if(book.hidden)for(const c of cards){c.label=c.label.replace(/^\S+/, '••••');c.details[2]='Balance  ••••'}
       if (!cards.length) return ui.page('Tokens',['No token accounts found.']);
       let cursor=0;
       while (!process.exitCode) {
@@ -318,11 +370,11 @@ export async function wallets(version) {
         session.active ? 'Active' : 'Awaiting activation',
         address,
         '',
-        'Fee account  ' + formatAmount(balance, 9) + ' SOL',
+        'Fee account  ' + (book.hidden?'••••':formatAmount(balance, 9)) + ' SOL',
         fee,
         '',
         'Available after rent',
-        ...assets.map((a) => a.mint ? describe(a).label : formatAmount(a.balance, a.decimals) + ' SOL'),
+        ...assets.map((a) => book.hidden?'••••  '+a.label:a.mint ? describe(a).label : formatAmount(a.balance, a.decimals) + ' SOL'),
         pending ? 'Pending: ' + pending.summary : '',
       ]);
     }
@@ -338,13 +390,14 @@ export async function wallets(version) {
           assets[
             await ui.choose(
               'Select asset',
-              assets.map((a) => formatAmount(a.balance, a.decimals) + ' ' + a.label),
+              assets.map((a) => (book.hidden?'••••':formatAmount(a.balance, a.decimals)) + ' ' + a.label),
             )
           ];
-        const to = await ui.read('Recipient · public Solana address');
-        const value = await ui.read(
-          'Amount · available ' + formatAmount(asset.balance, asset.decimals),
-        );
+        const contacts=book.list();
+        const index=contacts.length ? await ui.choose('Recipient',['Enter address',...contacts.map(contactLabel)]) : 0;
+        const to=index ? contacts[index-1].address : await ui.read('Recipient · public Solana address');
+        const max=await ui.choose('Amount',['Enter amount','MAX']);
+        const value=max ? maxAmount(asset) : await ui.read(book.hidden?'Amount':'Amount · available '+formatAmount(asset.balance,asset.decimals));
         payment = { asset, to, value };
       }
       sig = await session.send(payment);
@@ -367,16 +420,18 @@ export async function wallets(version) {
             'Security Center',
             'Export backup',
             'Close pending session',
+            'Wallet settings', 'Address book', 'Switch wallet',
             'Lock / switch wallet',
           ]
         : ['Unlock wallet', 'Create wallet', 'Import backup', 'RPC settings', 'Back'];
       try {
         ui.touch();
-        const index = await ui.choose(wallet ? 'My vault' : 'Wallets', options, selected);
+        const index = await ui.choose(wallet ? 'My vault · '+title(String(wallet.vault)).slice(0,30) : 'Wallets', options, selected);
         choosing = false;
         if (wallet) selected = index;
         const action = options[index];
         if (action === 'Back') return;
+        if(action==='Switch wallet'){ lock(); await open('Unlock wallet'); continue; }
         if (action === 'Lock / switch wallet') {
           lock();
           continue;

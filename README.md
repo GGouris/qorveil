@@ -96,6 +96,14 @@ Three is a batching choice in this implementation. It spreads the verification w
 
 Creating a missing recipient token account can require an additional transaction. Earlier transactions can incur fees even if settlement fails. This extra cost and latency are important trade-offs to measure when evaluating the design.
 
+## Wallet management (v0.3.0-dev.3)
+
+In the Windows release folder, open **Start-Qorveil.cmd** with Node.js 22+ installed. Choose **Wallets** in the browser or **Wallet settings** and **Address book** in the terminal. Switching locks the previous wallet. Refreshing a browser tab restores a public overview until the idle timeout.
+
+Profiles, contacts, favorites and visibility preferences are local to each interface. They are stored separately from encrypted wallet backups and do not sync. Check the full recipient before signing. Hiding balances masks portfolio values, while MAX and transaction reviews display exact amounts. MAX uses the available vault balance after rent. Keep SOL in your fee account.
+
+Removing a local wallet requires a verified backup and no pending withdrawal. It leaves the on-chain vault intact.
+
 ## Try the wallet
 
 ### Security preview · v0.3.0-dev.1
