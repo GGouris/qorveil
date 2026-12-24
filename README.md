@@ -2,6 +2,8 @@
 
 <h1 align="center">Qorveil</h1>
 
+<p align="center"><a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache_2.0-blue.svg" alt="License: Apache 2.0"></a></p>
+
 <p align="center"><strong>A Solana wallet that verifies post-quantum withdrawal signatures on-chain.</strong></p>
 
 <p align="center">
@@ -321,3 +323,9 @@ This Devnet release is unaudited. Use only test funds.
 ### Browser reload · v0.3.0-dev.2
 
 Reloading the current tab before the idle deadline restores a read-only overview. The tab remembers only the public vault address, wallet selector and last activity timestamp. Use Unlock for signing. Lock clears this view. To test, run the web server on port 4335 and run `node wallet/reload-check.cjs` with Playwright Core installed and CHROME_PATH pointing to Chrome.
+
+## License
+
+Copyright 2026 Yevgeniy Guryev
+
+Qorveil is licensed under the [Apache License, Version 2.0](LICENSE).
