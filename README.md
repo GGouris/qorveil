@@ -98,6 +98,12 @@ Three is a batching choice in this implementation. It spreads the verification w
 
 Creating a missing recipient token account can require an additional transaction. Earlier transactions can incur fees even if settlement fails. This extra cost and latency are important trade-offs to measure when evaluating the design.
 
+## Transaction Center (v0.3.0-dev.4)
+
+Use Activity in the browser or My wallets → History in the CLI. Search by address, mint or signature. CSV exports include exact amounts, even with balances hidden. Each view covers up to 30 recent signatures, including current vault token accounts in the vault view. Network fees sum only the transactions shown. Separate token account setup, rent and other operations are excluded.
+
+Withdrawals are grouped by verification session. Missing steps may be outside the window or unavailable from the RPC. Check Explorer and the pending request before resuming. A fee estimate uses the current base fee per signature and excludes rent. The browser overview and CLI portfolio check balances every 45 seconds while open. Notifications reflect net balance increases between checks.
+
 ## Wallet management (v0.3.0-dev.3)
 
 In the Windows release folder, open **Start-Qorveil.cmd** with Node.js 22+ installed. Choose **Wallets** in the browser or **Wallet settings** and **Address book** in the terminal. Switching locks the previous wallet. Refreshing a browser tab restores a public overview until the idle timeout.

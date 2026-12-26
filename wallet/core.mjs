@@ -3,7 +3,7 @@ import { formatAmount as fmt, parseAmount } from './amounts.mjs';
 import { frame, vaultSeed, domainPrefix, solDomain, tokenDomain } from '../work/wire.mjs';
 import './poly.js';
 import { slh_dsa_sha2_128s as slh } from '@noble/post-quantum/slh-dsa.js';
-import { Connection, PublicKey, Keypair, SystemProgram } from '@solana/web3.js';
+import { Connection, PublicKey, Keypair, SystemProgram, Transaction } from '@solana/web3.js';
 import {
   TOKEN_PROGRAM_ID,
   TOKEN_2022_PROGRAM_ID,
@@ -159,6 +159,7 @@ export function createCore({ rpc, localStorage, confirm, status, guard = () => {
     }
     throw Error('Confirmation pending. Refresh before retrying.');
   }
+  let stage='';
   async function submit(instructions, extra = []) {
     guard();
     const block = await rpc.getLatestBlockhash();
@@ -182,7 +183,7 @@ export function createCore({ rpc, localStorage, confirm, status, guard = () => {
     message = kit.setTransactionMessageComputeUnitLimit(500000, message);
     message = kit.setTransactionMessageLoadedAccountsDataSizeLimit(1048576, message);
     const unsigned = kit.compileTransaction(message);
-    status('Simulating this step on Devnet…');
+    status(stage+'Simulating on Devnet');
     await simulate(rpc, kit.getBase64EncodedWireTransaction(unsigned));
     guard();
     const keys = await Promise.all(
@@ -193,6 +194,7 @@ export function createCore({ rpc, localStorage, confirm, status, guard = () => {
     const sig = await rpc.sendRawTransaction(
       Buffer.from(kit.getBase64EncodedWireTransaction(signed), 'base64'),
     );
+    status(stage+'Waiting for confirmation');
     await confirmTx(sig);
     return sig;
   }
@@ -261,16 +263,25 @@ export function createCore({ rpc, localStorage, confirm, status, guard = () => {
         ]),
       );
     }
+    const needsAccount = !!a.token && !(await rpc.getAccountInfo(destination));
+    let estimate='Network fee estimate unavailable';
+    try {
+      // One base fee per signature: 2 + 1 + 1, plus optional token account setup.
+      const probe=new Transaction({feePayer:payer.publicKey,recentBlockhash:(await rpc.getLatestBlockhash()).blockhash});
+      probe.add(SystemProgram.transfer({fromPubkey:payer.publicKey,toPubkey:vault,lamports:1}));
+      const {value:unit}=await rpc.getFeeForMessage(probe.compileMessage());
+      if(Number.isSafeInteger(unit))estimate='Estimated network fee ~ '+fmt(unit*(needsAccount?5:4),9)+' SOL (excludes rent)';
+    } catch { /* No transaction is submitted for a quote. */ }
+    guard();
     const summary = fmt(amount, a.decimals) + ' ' + a.label + ' → ' + recipient;
     if (
       !(await confirm(
         warnings.join('\n') + '\n\nAuthorize ' +
-          summary +
-          ' on Devnet? The fee account pays network fees, temporary rent and any new recipient token account.',
+          summary + '\nRemaining in vault: '+fmt(a.balance-amount,a.decimals)+' '+a.label+'\n'+estimate+ '\nProceed? The fee account pays network fees, temporary rent and any new recipient token account.',
       ))
     )
       return;
-    if (a.token && !(await rpc.getAccountInfo(destination))) {
+    if (needsAccount) {
       await submit([
         createAssociatedTokenAccountIdempotentInstruction(
           payer.publicKey,
@@ -327,6 +338,9 @@ export function createCore({ rpc, localStorage, confirm, status, guard = () => {
   }
 
   async function send(payment) {
+    try { return await withdraw(payment); } finally { stage=''; }
+  }
+  async function withdraw(payment) {
     requireThat(payer && owner, 'Unlock the wallet first');
     await checkCode();
     let record = pending();
@@ -349,6 +363,7 @@ export function createCore({ rpc, localStorage, confirm, status, guard = () => {
       'Nonce advanced. Check activity and close the pending record.',
     );
     if (!state) {
+      stage='1/3 · ';
       status('1/3 · Opening verification session');
       const create = SystemProgram.createAccount({
         fromPubkey: payer.publicKey,
@@ -374,6 +389,7 @@ export function createCore({ rpc, localStorage, confirm, status, guard = () => {
     const remaining = resumeWithdrawal(packets, state.data[229]);
     let signature;
     while (remaining.length) {
+      stage=remaining.length>4?'2/3 · ':'3/3 · ';
       status(remaining.length > 4 ? '2/3 · Checking signature' : '3/3 · Settling payment');
       const batch = remaining.splice(0, 4).map((p) => ix(keys, p));
       if (!remaining.length) batch.push(ix(keys.slice(0, 2), Buffer.from([3])));

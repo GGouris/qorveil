@@ -112,7 +112,7 @@ export function terminal(version, onIdle, timeout = 300000) {
       draw();
     });
   }
-  function page(title, lines, review = false) {
+  function page(title, lines, review = false, refresh) {
     let offset = 0;
     const draw = () => {
       const cols = stdout.columns || 80,
@@ -138,12 +138,20 @@ export function terminal(version, onIdle, timeout = 300000) {
         ),
       );
     };
+    let stopped=false,waiting=false;
+    const poll=refresh&&setInterval(async()=>{
+      if(waiting)return;
+      waiting=true;
+      try{lines=await refresh()}catch{lines[0]='Refresh failed. Retrying in 45 seconds.'}
+      finally{waiting=false}
+      if(!stopped)draw();
+    },45000);
     return prompt(draw, (_, key, resolve) => {
       if (['right', 'return'].includes(key.name)) return resolve();
       if (key.name === 'down') offset++;
       if (key.name === 'up') offset = Math.max(0, offset - 1);
       draw();
-    });
+    }).finally(()=>{stopped=true;clearInterval(poll)});
   }
   async function confirm(message) {
     await page('Review · Solana Devnet', message.split('\n'), true);

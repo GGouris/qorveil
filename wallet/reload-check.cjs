@@ -8,8 +8,8 @@ p.setDefaultTimeout(35000)
 let errors=[]
 p.on('pageerror',e=>(console.error(e.message),errors.push(e.message)))
 await p.route('**/rpc',async r=>{
-const {id,method}=r.request().postDataJSON()
-const value={getGenesisHash:'EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG',getAccountInfo:{context:{slot:1},value:null},getMinimumBalanceForRentExemption:432600,getBalance:{context:{slot:1},value:0},getTokenAccountsByOwner:{context:{slot:1},value:[]},getSignaturesForAddress:[]}
+const {id,method,params}=r.request().postDataJSON()
+const value={getGenesisHash:'EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG',getAccountInfo:{context:{slot:1},value:null},getMinimumBalanceForRentExemption:432600,getBalance:{context:{slot:1},value:0},getTokenAccountsByOwner:{context:{slot:1},value:[]},getSignaturesForAddress:[{signature:'testSignature',slot:1,blockTime:1700000000,err:null,memo:null,confirmationStatus:'finalized'}],getTransaction:null}
 assert(method in value,method)
 await r.fulfill({json:{id,jsonrpc:'2.0',result:value[method]}})
 })
@@ -18,6 +18,20 @@ async function open(){await p.waitForFunction(()=>!document.getElementById('open
 async function lock(){await Promise.all([p.waitForEvent('load'),p.click('#lock')]);await p.waitForSelector('#saved')}
 const a=await open(),file={name:'test.json',mimeType:'application/json',buffer:Buffer.from(await p.evaluate(()=>window.exported))};assert.equal(JSON.parse(file.buffer).version,1);console.log('Backup blob verified')
 
+await p.waitForSelector('#history .row')
+await p.fill('#search','nonexistent')
+assert.match(await p.innerText('#history'),/No matching/)
+await p.fill('#search','testSignature')
+await p.selectOption('#filter','Outgoing')
+assert.equal(await p.locator('#history .row').count(),0)
+await p.selectOption('#filter','All')
+await p.click('#history .row')
+assert.match(await p.innerText('#content'),/Unavailable/)
+await p.click('#close')
+await p.click('#exportCsv')
+assert.match(await p.evaluate(()=>window.exported),/testSignature/)
+await p.fill('#search','')
+console.log('Search, filters, partial details and CSV passed')
 await p.click('#profile')
 await p.fill('#nickname','Daily')
 await p.selectOption('#icon',{index:2})

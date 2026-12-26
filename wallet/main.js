@@ -1,3 +1,4 @@
+import {historyReader,filters,select,csv,details as describeActivity,notices} from './activity.mjs'
 import {people,icons,maxAmount} from './people.mjs'
 import {simulate,minutes,intervals} from './security.mjs'
 import { formatAmount as fmt } from './amounts.mjs';
@@ -80,7 +81,15 @@ const core = createCore({
   rpc,
   localStorage, guard,
   confirm: (message) => review(message),
-  status,
+  status(text){
+    status(text)
+    const step=/^([123])\/3/.exec(text)
+    if(step){
+      $('stages').hidden=false
+      $('stages').value=Number(step[1])
+      $('stages').setAttribute('aria-label',text)
+    }
+  },
 });
 const { pending, confirmTx } = core;
 const requireThat = (condition, message) => {
@@ -95,7 +104,7 @@ async function run(fn) {
   try {
     await fn();if(document.querySelector('output').textContent==='Working…')status('');
   } catch (e) {
-    status(e.message || 'Unable to complete request');
+    status((e.message || 'Unable to complete request')+(payer&&core.hasPending()?' · Check History, then use Resume withdrawal in Send.':''));
   } finally {
     busy = false;
     document.querySelectorAll('button,input,select').forEach((el) => (el.disabled = false));
@@ -170,7 +179,7 @@ function balances(){
  for(const [i,a] of assets.entries())$('asset').options[i].text=a.label+' · '+mask(fmt(a.balance,a.decimals))
  renderAssets(cardsCache)
 }
-bind('privacy',()=>{book.toggle();$('amount').value='';balances()})
+bind('privacy',()=>{book.toggle();$('updates').textContent='';if(!loading)displayHistory();$('amount').value='';balances()})
 
 let current=storage,imported
 const saved=savedKeys()
@@ -265,6 +274,7 @@ async function refresh() {
     feeText = nextFee;
     $('activation').hidden = $('initialize').hidden = active;
     $('send').hidden = !active;
+    if(!pending())$('stages').hidden=true;
     $('send').textContent = pending() ? 'Resume withdrawal' : 'Review withdrawal';
     $('cancel').hidden = !pending(); $('fields').hidden=!active||!!pending();
   }
@@ -280,7 +290,7 @@ async function refresh() {
     if(previousAsset===option.dataset.key)option.selected=true
   })
   balances()
-  await Promise.all([historyList().catch(e=>$('history').textContent=e.message),tokenCards(assets,rpc,PublicKey).then(renderAssets).catch(()=>{})])
+  historyList();await Promise.all([tokenCards(assets,rpc,PublicKey).then(renderAssets).catch(()=>{})])
   status(active || !payer ? '' : 'Fund the fee address, then activate your vault before depositing assets.');
 }
 
@@ -314,6 +324,7 @@ for (const id of ['phantom', 'solflare'])
   });
 
 bind('send', async () => {
+  $('stages').hidden=true;
   let signature;
   try {
     signature = await core.send({
@@ -327,7 +338,7 @@ bind('send', async () => {
   }
   if (!signature) return;
   $('amount').value='';$('to').value='';$('recipientList').value='';await refresh().catch(() => {});
-  status('Withdrawal confirmed');
+  $('stages').hidden=true;status('Withdrawal confirmed');
   link(document.querySelector('output'), 'View transaction', 'tx/' + signature);
 });
 
@@ -418,30 +429,75 @@ bind('inspect',async()=>{
  const a=await rpc.getAccountInfo(vault)
  details('Vault account',[String(vault),...(a?['Owner '+a.owner,'Data '+a.data.length+' bytes','Executable '+a.executable,'Including rent '+maskRent(a.lamports,9)+' SOL']:['Not activated'])],'address/'+vault)
 })
-async function historyList(){
- const parent=$('history'),key=$('scope').selectedIndex?payer.publicKey:vault
- parent.textContent='Loading activity…'
- const list=await rpc.getSignaturesForAddress(key,{limit:30})
- parent.textContent=list.length?'':'No transactions yet.'
+const readActivity=historyReader(rpc)
+let generation=0,activity=[],loading=false
+for(const name of filters)$('filter').add(new Option(name,name))
+function visibleRows(){return select(activity,$('filter').value,$('search').value)}
+function displayHistory(){
+ const parent=$('history'),list=visibleRows()
+ parent.textContent=list.length?'':'No matching activity.'
  let day
  for(const item of list){
- const d=item.blockTime?new Date(item.blockTime*1000):null
- const date=d?.toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'})||'Unknown date'
- if(day!==date){parent.append(el('h3',date));day=date}
- const sig=item.signature,state=item.err?'Failed':item.confirmationStatus||'Observed'
- const b=row(short(sig),(d?.toLocaleTimeString()||'—')+' · Slot '+item.slot,state,()=>run(async()=>{
- const tx=await rpc.getTransaction(sig,{maxSupportedTransactionVersion:1}).catch(()=>null)
- const keys=tx?.transaction.message.staticAccountKeys||tx?.transaction.message.accountKeys||[]
- const i=keys.findIndex(k=>String(k)===String(key))
- const delta=i>=0&&tx.meta?tx.meta.postBalances[i]-tx.meta.preBalances[i]:null
- details('Transaction',[...(Number.isSafeInteger(delta)?['SOL change '+(delta<0?'-':'+')+fmt(Math.abs(delta),9)]:[]),date+' '+(d?.toLocaleTimeString()||''),state+' · Slot '+item.slot,sig,
- tx?.meta?'Fee '+fmt(tx.meta.fee,9)+' SOL':'Fee unavailable',...(tx?.transaction.message.staticAccountKeys||tx?.transaction.message.accountKeys||[]).slice(0,1).map(k=>'Fee payer '+k)],'tx/'+sig)
- }))
- if(item.err)b.classList.add('bad')
- parent.append(b)
+   const d=item.blockTime?new Date(item.blockTime*1000):null
+   const date=d?.toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'})||'Unknown date'
+   if(day!==date){parent.append(el('h3',date));day=date}
+   const state=item.err?'Failed':item.confirmationStatus||'Observed'
+   const title=book.hidden?item.kind:item.label
+   const b=row(title,(d?.toLocaleTimeString()||'-')+' · '+short(item.signature),state,()=>{
+     details('Transaction details',[date,...describeActivity(item)])
+     for(const part of item.parts)link(content,(part.stage?'Step '+part.stage:'Transaction')+' · '+short(part.signature),'tx/'+part.signature)
+   })
+   if(item.err)b.classList.add('bad')
+   b.dataset.direction=item.kind
+   parent.append(b)
  }
 }
-$('scope').onchange=()=>run(historyList)
+async function historyList(){
+ const id=++generation,key=$('scope').selectedIndex&&payer?payer.publicKey:vault
+ const valid=()=>id===generation&&!expired
+ activity=[];loading=true
+ $('history').textContent='Loading activity…'
+ $('coverage').textContent=''
+ try{
+   const data=await readActivity(key,key===vault?assets:[],valid,(n,total)=>$('coverage').textContent='Checking '+n+' / '+total)
+   if(!valid())return
+   activity=data.rows
+   $('coverage').textContent=data.partial?'Some records unavailable. Refresh to retry.':'Latest 30 transactions · Local time'
+   displayHistory()
+ }catch(e){if(valid())$('history').textContent=e.message}
+ finally{if(valid())loading=false}
+}
+$('scope').onchange=()=>historyList()
+$('filter').onchange=$('search').oninput=()=>{if(!loading)displayHistory()}
+$('exportCsv').onclick=()=>{
+ if(loading||!visibleRows().length)return status('No transactions ready to export')
+ if(book.hidden&&!confirm('CSV includes exact amounts and public addresses. Export?'))return
+ const a=el('a','')
+ a.href=URL.createObjectURL(new Blob([csv(visibleRows())],{type:'text/csv;charset=utf-8'}))
+ a.download='qorveil-'+short(vault).replace(':','-')+'-'+Date.now()+'.csv'
+ a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000)
+}
+setInterval(async()=>{
+ if(document.hidden||busy||loading||expired||!vault||$('dashboard').hidden||$('overview').hidden||$('modal').open)return
+ const before=assets,who=vault
+ try{
+   const next=await core.refresh()
+   if(busy||expired||who!==vault||before!==assets)return
+   const received=notices(before,next)
+   if(received.length)$('updates').textContent=book.hidden?'Balance increased':received.join(' · ')
+   const changed=before.length!==next.length||next.some((a,i)=>a.balance!==before[i]?.balance||String(a.source)!==String(before[i]?.source))
+   if(changed||core.active!==active)await run(refresh)
+   else {
+     if(payer){
+       const fee=await rpc.getBalance(payer.publicKey)
+       if(busy||expired||who!==vault)return
+       const text=compact(fee,9)+' Devnet SOL'
+       if(text!==feeText){feeText=text;$('feeBalance').textContent=mask(text);$('updates').textContent='Fee balance updated'}
+     }
+     if(!busy&&!loading&&who===vault&&!expired)historyList()
+   }
+ }catch{ $('updates').textContent='Auto-refresh paused. Retrying in 45 seconds.' }
+},45000)
 bind('fund',async()=>{
  const sig=await fundVault(core,rpc,{guard,read:()=>$('deposit').value,confirm:review,view:t=>status(t+'…')},{Transaction,SystemProgram,genesis})
  if(!sig)return status('Deposit cancelled')
@@ -461,7 +517,7 @@ $('settings').onclick=async()=>{
  $('network').textContent='Checking Devnet…';$('version').textContent='Checking releases…'
  fetch('https://api.github.com/repos/GGouris/qorveil/releases/latest',{signal:AbortSignal.timeout(8000)}).then(r=>r.json()).then(r=>{
  if(!r.tag_name)throw Error()
- $('version').textContent=r.tag_name==='v0.3.0-dev.3'?'Up to date':'Latest release '+r.tag_name+' · Check downloads'
+ $('version').textContent=r.tag_name==='v0.3.0-dev.4'?'Up to date':'Latest release '+r.tag_name+' · Check downloads'
  }).catch(()=>$('version').textContent='Update check unavailable')
  try{
  const program=new PublicKey('6xefukNPU1fXJyeei6FdSaJymmkr7V3vBRNg1BYb3k8Z')
@@ -493,6 +549,7 @@ $('resumeUnlock').onclick=()=>{
   forgetView()
   clearTimeout(timer)
   restored=false
+  generation++;activity=[];loading=false;$('updates').textContent=''
   core.lock()
   $('assets').replaceChildren()
   $('history').replaceChildren()

@@ -44,7 +44,7 @@ export function timelineRows(events, index, width, room) {
     day = date;
     const sig = String(tx.signature).replace(/[^a-zA-Z0-9]/g,'');
     const slot = width >= 66 && Number.isSafeInteger(tx.slot) ? '   slot '+tx.slot : '';
-    const label = time+'  '+eventStatus(tx).padEnd(9)+'  '+sig.slice(0,7)+'…'+sig.slice(-6)+slot;
+    const label = tx.label ? time+'  '+tx.label+'  '+eventStatus(tx) : time+'  '+eventStatus(tx).padEnd(9)+'  '+sig.slice(0,7)+'…'+sig.slice(-6)+slot;
     rows.push({i, date, label, failed:!!tx.err});
   }
   const pos = rows.findIndex(r=>r.i===index);

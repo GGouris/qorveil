@@ -18,7 +18,8 @@ import {
 } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { terminal, Cancelled } from './terminal.mjs';
-import { eventTime, eventStatus } from './menu.mjs';
+import {historyReader,filters,select,details,csv,notices} from '../wallet/activity.mjs';
+import { eventTime } from './menu.mjs';
 import core from './core.cjs';
 import { fundVault } from './fund.mjs';
 import { tokenCards, describe } from './tokens.mjs';
@@ -81,6 +82,7 @@ export async function wallets(version) {
     const p=book.profile(key);
     return p.icon+' '+(p.name?p.name+' · ':'')+key;
   }
+  let readActivity;
   let wallet,
     file,
     rpc,
@@ -131,11 +133,12 @@ export async function wallets(version) {
     if (!path && password !== (await ui.read('Repeat password', true)))
       throw Error('Passwords do not match');
     rpc = connect(existsSync(endpoint) ? readFileSync(endpoint, 'utf8') : standard);
+    readActivity=historyReader(rpc);
     const session = createCore({
       rpc,
       localStorage: storage,
       confirm: ui.confirm,
-      status: (text) => ui.view('Qorveil', [text]),
+      status: (text) => {const step=/^([123])\/3/.exec(text);ui.view('Qorveil',step?['●'.repeat(+step[1])+'○'.repeat(3-step[1]),text]:[text])},
       guard: ui.guard,
     });
     const encrypted = await session.open(password, record);
@@ -306,41 +309,41 @@ export async function wallets(version) {
       return ui.page('Airdrop requested', [link(sig), 'Refresh balances to check confirmation.']);
     }
     if (action === 'History') {
-      const feeAccount = await ui.choose('Recent transactions', ['Vault', 'Fee account']);
-      const key = feeAccount ? session.payer.publicKey : session.vault;
-      const list = await rpc.getSignaturesForAddress(key, { limit: 30 });
-      if (!list.length) throw Error('No transactions yet');
-      let cursor = 0;
-      while (true) {
-        cursor = await ui.timeline(feeAccount ? 'Fee account history' : 'Vault history', list, cursor);
-        const tx = list[cursor];
-        try {
-          await showDetails(tx);
-        } catch (error) {
-          if (!(error instanceof Cancelled) || process.exitCode) throw error;
+      const feeAccount = await ui.choose('Recent transactions',['Vault','Fee account']);
+      const key=feeAccount?session.payer.publicKey:session.vault;
+      const assets=feeAccount?[]:await session.refresh();
+      ui.guard();
+      const data=await readActivity(key,assets,()=>wallet===session,
+        (n,total)=>ui.view('Transaction Center',['Checking '+n+' / '+total]));
+      ui.guard();
+      if(!data?.rows.length)throw Error('No transactions yet');
+      let filter='All',query='';
+      while(true){
+        const list=select(data.rows,filter,query);
+        const action=await ui.choose('Activity · '+filter+' · '+list.length+(data.partial?' · Partial data':''),
+          ['View history','Filter','Search','Clear filters','Export CSV','Back']);
+        if(action===5)return;
+        if(action===1){filter=filters[await ui.choose('Filter',filters)];continue}
+        if(action===2){query=await ui.read('Address, token or signature');continue}
+        if(action===3){filter='All';query='';continue}
+        if(!list.length){await ui.page('History',['No matches']);continue}
+        if(action===4){
+          if(book.hidden&&await ui.choose('Export exact amounts and addresses?',['Cancel','Export CSV'])===0)continue;
+          const path=resolve('qorveil-activity-'+Date.now()+'.csv');
+          save(path,csv(list));
+          await ui.page('CSV saved',[path,list.length+' operations']);
+          continue;
         }
-      }
-      async function showDetails(tx) {
-        const details = await rpc
-          .getTransaction(tx.signature, { maxSupportedTransactionVersion: 1 })
-          .catch(() => null);
-        const rows = [
-          eventTime(tx).join('  ')+'  local',
-          'Status  ' + eventStatus(tx),
-          'Slot  ' + tx.slot,
-          link(tx.signature),
-        ];
-        if (details?.meta) {
-          rows.push('Network fee  ' + formatAmount(details.meta.fee, 9) + ' SOL');
-          const keys =
-            details.transaction.message.staticAccountKeys || details.transaction.message.accountKeys;
-          const i = keys.findIndex((k) => k.equals(key));
-          if (i >= 0) {
-            const delta = details.meta.postBalances[i] - details.meta.preBalances[i];
-            rows.push('SOL change  ' + (delta < 0 ? '-' : '+') + formatAmount(Math.abs(delta), 9));
-          }
+        let cursor=0;
+        const visible=book.hidden?list.map(r=>({...r,label:r.kind})):list;
+        while(true){
+          try{cursor=await ui.timeline('Transaction Center',visible,cursor)}
+          catch(e){if(e instanceof Cancelled&&!process.exitCode)break;throw e}
+          const tx=list[cursor];
+          try{
+            await ui.page('Transaction details',[eventTime(tx).join('  '),...details(tx),...tx.parts.map(p=>link(p.signature))]);
+          }catch(e){if(!(e instanceof Cancelled)||process.exitCode)throw e}
         }
-        return ui.page('Transaction details', rows);
       }
     }
     if (action === 'Close pending session') {
@@ -366,7 +369,9 @@ export async function wallets(version) {
     }
     if (action === 'Overview') {
       const balance = await rpc.getBalance(session.payer.publicKey);
-      return ui.page('Portfolio', [
+      let previous=assets;
+      const lines=(assets,balance,note)=>[
+        note,
         session.active ? 'Active' : 'Awaiting activation',
         address,
         '',
@@ -376,7 +381,15 @@ export async function wallets(version) {
         'Available after rent',
         ...assets.map((a) => book.hidden?'••••  '+a.label:a.mint ? describe(a).label : formatAmount(a.balance, a.decimals) + ' SOL'),
         pending ? 'Pending: ' + pending.summary : '',
-      ]);
+      ];
+      const auto='Auto-refresh · 45s';
+      return ui.page('Portfolio',lines(assets,balance,auto),false,async()=>{
+        const next=await session.refresh();
+        const feeBalance=await rpc.getBalance(session.payer.publicKey);
+        const changes=notices(previous,next);
+        previous=next;
+        return lines(next,feeBalance,changes.length?(book.hidden?'Balance increased':changes.join(' · ')):auto);
+      });
     }
     let sig;
     if (action === 'Activate vault') {
@@ -449,7 +462,7 @@ export async function wallets(version) {
           continue;
         }
         ui.touch();
-        await ui.page('Qorveil', [error.message]).catch(() => {});
+        await ui.page('Qorveil', [error.message,...(wallet?.hasPending()?['Check History before resuming the withdrawal.']:[])]).catch(() => {});
       }
     }
   } finally {

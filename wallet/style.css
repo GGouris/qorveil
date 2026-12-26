@@ -48,3 +48,9 @@ output{position:static}details{margin-top:16px;max-width:390px}summary{cursor:po
 @media(max-width:740px){nav button:last-child{grid-column:1/-1}}
 
 #contacts article:before{display:none}
+
+#updates:empty{display:none}#updates,[data-direction=Incoming] span{color:var(--mint)}
+[data-direction=Outgoing] span{color:#ffd49d}
+#stages{display:block;width:100%;accent-color:var(--mint);margin:16px 0}
+#history .row span{overflow-wrap:anywhere;min-width:0}#search{flex-basis:155px}
+#coverage{font-size:13px}#content a{display:block;margin:10px 0}
